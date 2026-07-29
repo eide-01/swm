@@ -10,6 +10,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Select, Static
+from rich.markup import escape
 
 from .config import Config
 from .contexts import Context
@@ -54,14 +55,31 @@ class WorkspaceApp(App[None]):
 
     TITLE = "D11 Workspace Manager"
     CSS = """
+    Screen { background: #0c1219; color: #e9eef5; }
+    Header { background: #111d29; color: #f4f8fc; text-style: bold; }
+    Footer { background: #111d29; color: #aab9ca; }
+    Footer > .footer--key { color: #70d6c4; }
+    Footer > .footer--description { color: #d6dee8; }
     #main { height: 1fr; }
-    #sidebar { width: 42%; padding: 1; border-right: solid $primary; }
-    #details { width: 58%; padding: 1 2; }
-    #contexts { height: 1fr; margin-top: 1; }
-    #status { color: $text-muted; margin-top: 1; }
-    .dialog { width: 60; height: auto; padding: 1 2; border: thick $primary; background: $surface; }
-    .dialog-title { text-style: bold; margin-bottom: 1; }
-    .dialog Button { margin-top: 1; margin-right: 1; }
+    #sidebar { width: 38; min-width: 30; padding: 2 1; border-right: solid #26384b; background: #0f1822; }
+    #details { width: 1fr; padding: 3 4; }
+    #sidebar-title { color: #70d6c4; text-style: bold; margin-bottom: 1; }
+    #sidebar-hint { color: #8799ad; margin-bottom: 1; }
+    #domain, #filter { margin-bottom: 1; }
+    #domain { background: #142231; color: #e9eef5; border: round #38516a; }
+    #filter { background: #101c28; color: #e9eef5; border: tall #38516a; }
+    #filter:focus { border: tall #70d6c4; }
+    #contexts { height: 1fr; background: #101923; border: tall #26384b; }
+    #contexts:focus { border: tall #70d6c4; }
+    OptionList > .option-list--option { padding: 0 1; }
+    OptionList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; text-style: bold; }
+    #details-kicker { color: #70d6c4; text-style: bold; margin-bottom: 1; }
+    #details-text { color: #dce5ef; height: auto; }
+    #status { color: #9eb1c4; margin-top: 3; }
+    .dialog { width: 62; height: auto; padding: 2 3; border: tall #70d6c4; background: #111d29; }
+    .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
+    .dialog Button { margin-top: 2; margin-right: 1; }
+    .dialog Button.-primary { background: #168f82; color: #ffffff; }
     """
     BINDINGS = [
         ("r", "refresh", "Aggiorna"),
@@ -84,11 +102,14 @@ class WorkspaceApp(App[None]):
         yield Header(show_clock=False)
         with Horizontal(id="main"):
             with Vertical(id="sidebar"):
-                yield Select([(domain, domain) for domain in ("Tutti", *self.config.allowed_domains)], value="Tutti", id="domain")
-                yield Input(placeholder="Filtra per nome o dominio…", id="filter")
+                yield Static("CONTESTI REMOTI", id="sidebar-title")
+                yield Static("Filtra, seleziona, poi apri una sessione.", id="sidebar-hint")
+                yield Select([(domain, domain) for domain in ("Tutti", *self.config.allowed_domains)], value="Tutti", prompt="Tutti i domini", id="domain")
+                yield Input(placeholder="Cerca nome o dominio", id="filter")
                 yield OptionList(id="contexts")
             with Vertical(id="details"):
-                yield Static("Caricamento contesti…", id="details-text")
+                yield Static("WORKSPACE", id="details-kicker")
+                yield Static("In attesa della discovery remota…", id="details-text")
                 yield Static("", id="status")
         yield Footer()
 
@@ -112,9 +133,11 @@ class WorkspaceApp(App[None]):
         view.clear_options()
         filtered = self._filtered_contexts()
         if not filtered:
-            view.add_option("Nessun contesto disponibile.")
+            view.add_option("Nessun contesto corrispondente")
+            self.selected = None
+            self._render_details()
             return
-        view.add_options(f"{context.domain} / {context.name}" for context in filtered)
+        view.add_options(f"[#70d6c4]{escape(context.domain)}[/]  {escape(context.name)}" for context in filtered)
         if self.selected and self.selected in filtered:
             view.highlighted = filtered.index(self.selected)
         else:
@@ -128,10 +151,10 @@ class WorkspaceApp(App[None]):
     def _render_details(self) -> None:
         panel = self.query_one("#details-text", Static)
         if self.selected is None:
-            panel.update("Nessun contesto selezionato.")
+            panel.update("[b]Nessun contesto selezionato.[/]\n\nUsa il filtro o scegli un dominio per trovare un workspace remoto.")
             return
         item = self.selected
-        lines = [f"[b]{item.display_name}[/b]", "", f"Percorso relativo: {item.relative_path}", f"Percorso remoto: {item.remote_path}", "", "Premi [b]i[/b] per l’ispezione superficiale."]
+        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]PERCORSO RELATIVO[/]  {escape(item.relative_path)}", f"[dim]PERCORSO REMOTO[/]    {escape(item.remote_path)}", "", "Premi [b]i[/] per l’ispezione, [b]o[/] per la shell o [b]c[/] per Codex."]
         if self.inspection and self.inspection.context == item:
             inspection = self.inspection
             lines.extend(["", f"Accessibile: {'sì' if inspection.accessible else 'no'}", f"Compose: {'sì' if inspection.compose_present else 'no'}", f"Git: {'sì' if inspection.git_present else 'no'}", f"Tecnologie: {', '.join(inspection.technologies) or 'nessuna'}"])
@@ -175,10 +198,12 @@ class WorkspaceApp(App[None]):
         self.query_one("#status", Static).update("Ispezione aggiornata.")
 
     def action_refresh(self) -> None:
+        self.query_one("#status", Static).update("Discovery remota in corso…")
         self._refresh()
 
     def action_inspect(self) -> None:
         if self.selected is not None:
+            self.query_one("#status", Static).update("Ispezione superficiale in corso…")
             self._inspect(self.selected)
 
     def _confirm(self, title: str, message: str, operation: Callable[[Config, Context], int]) -> None:
