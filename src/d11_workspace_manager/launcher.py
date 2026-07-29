@@ -30,5 +30,6 @@ def launch_codex(config: Config, context: Context) -> int:
         raise ContextNotFoundError(f"Directory remota inesistente: {context.identifier}")
     if not codex_available(config):
         raise CodexUnavailableError("Codex non è disponibile sul server remoto.")
-    command = f"cd {shlex.quote(context.remote_path)} && exec codex"
+    # An interactive shell loads the remote Node.js setup (for example nvm) before Codex starts.
+    command = f"cd {shlex.quote(context.remote_path)} && exec \"${{SHELL:-/bin/bash}}\" -ic 'exec codex'"
     return run_ssh_interactive(config, command)

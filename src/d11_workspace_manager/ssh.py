@@ -71,8 +71,9 @@ def _test_path(config: Config, remote_path: str, flag: str) -> bool:
 
 
 def codex_available(config: Config) -> bool:
+    """Check Codex and Node.js in the remote interactive-shell environment."""
     try:
-        run_ssh(config, "command -v codex >/dev/null 2>&1")
+        run_ssh(config, "exec \"${SHELL:-/bin/bash}\" -ic 'command -v codex >/dev/null 2>&1 && command -v node >/dev/null 2>&1'")
     except SSHError:
         return False
     return True

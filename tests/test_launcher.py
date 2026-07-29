@@ -32,4 +32,4 @@ def test_codex_launches_interactively(monkeypatch) -> None:
     monkeypatch.setattr("d11_workspace_manager.launcher.codex_available", lambda *_: True)
     monkeypatch.setattr("d11_workspace_manager.launcher.run_ssh_interactive", lambda _, command: seen.setdefault("command", command) or 0)
     launch_codex(config(), context())
-    assert "cd /srv/d11/projects/demo" in seen["command"] and "exec codex" in seen["command"]
+    assert "cd /srv/d11/projects/demo" in seen["command"] and "-ic 'exec codex'" in seen["command"]

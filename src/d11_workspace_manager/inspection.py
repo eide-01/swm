@@ -31,7 +31,7 @@ def inspect_context(config: Config, context: Context) -> ContextInspection:
     for name in INSPECTION_FILES:
         candidate = shlex.quote(f"{context.remote_path}/{name}")
         commands.append(f"if test -e {candidate}; then printf '%s\\n' {shlex.quote(name)}; fi")
-    result = run_ssh(config, " ".join(commands))
+    result = run_ssh(config, "; ".join(commands))
     found = frozenset(result.stdout.splitlines())
     return ContextInspection(
         context=context,

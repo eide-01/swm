@@ -1,7 +1,7 @@
 import subprocess
 
 from d11_workspace_manager.config import Config
-from d11_workspace_manager.ssh import directory_exists, run_ssh, ssh_destination
+from d11_workspace_manager.ssh import codex_available, directory_exists, run_ssh, ssh_destination
 
 
 def config() -> Config:
@@ -26,3 +26,15 @@ def test_nonexistent_directory_is_false(monkeypatch) -> None:
 
 def test_destination_supports_ssh_alias() -> None:
     assert ssh_destination(config()) == "miche@d11-alias"
+
+
+def test_codex_check_uses_remote_login_shell(monkeypatch) -> None:
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["command"] = args[-1]
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr("d11_workspace_manager.ssh.subprocess.run", fake_run)
+    assert codex_available(config()) is True
+    assert "-ic" in seen["command"] and "command -v node" in seen["command"]
