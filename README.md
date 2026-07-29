@@ -96,7 +96,7 @@ d11 --debug list
 
 `inspect` performs first-level checks only: accessibility, Compose files, `.git`, `package.json`, and `pyproject.toml`. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
 
-`d11 tui` starts the Textual terminal user interface. It has a filterable context list and detail panel; press `r` to refresh, `i` to inspect, `o` to open a remote shell, `c` to start Codex, and `q` to quit. Shell and Codex actions require confirmation: the UI suspends its rendering, hands the terminal to the SSH session, and resumes when that session ends.
+`d11 tui` starts the Textual terminal user interface. It has a filterable context list and detail panel; press `r` to refresh, `i` to inspect, `o` to open a remote shell, `c` to start Codex, and `q` to quit. Shell and Codex actions require confirmation: after confirmation the TUI closes, then the selected SSH session takes over the current terminal. When that session ends, the terminal returns to its normal shell and the TUI does not reopen.
 
 ## Security and MVP limits
 

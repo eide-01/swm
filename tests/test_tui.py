@@ -3,7 +3,8 @@ import asyncio
 from d11_workspace_manager.config import Config
 from d11_workspace_manager.contexts import Context
 from d11_workspace_manager.inspection import ContextInspection
-from d11_workspace_manager.tui import WorkspaceApp
+from d11_workspace_manager.launcher import open_shell
+from d11_workspace_manager.tui import LaunchRequest, WorkspaceApp
 
 
 def test_tui_refresh_filter_and_inspect(monkeypatch) -> None:
@@ -27,3 +28,15 @@ def test_tui_refresh_filter_and_inspect(monkeypatch) -> None:
             assert "Compose: sì" in str(app.query_one("#details-text").render())
 
     asyncio.run(scenario())
+
+
+def test_tui_handoff_exits_with_selected_launch_request(monkeypatch) -> None:
+    config = Config("d11", "miche", "/srv/d11", ("projects",), frozenset())
+    context = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
+    app = WorkspaceApp(config)
+    seen = {}
+    monkeypatch.setattr(app, "exit", lambda result=None: seen.setdefault("result", result))
+
+    app._handoff(context, open_shell)
+
+    assert seen["result"] == LaunchRequest(context, open_shell)

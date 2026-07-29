@@ -5,6 +5,7 @@ import subprocess
 
 from d11_workspace_manager.cli import app
 from d11_workspace_manager.contexts import Context
+from d11_workspace_manager.tui import LaunchRequest
 
 
 def write_config(path: Path) -> Path:
@@ -32,3 +33,21 @@ def test_inspect_only_reports_shallow_indicators(monkeypatch, tmp_path: Path) ->
     result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "inspect", "projects/demo"])
     assert result.exit_code == 0
     assert "compose: sì" in result.stdout and "git: sì" in result.stdout and "package.json" in result.stdout
+
+
+def test_tui_runs_selected_command_after_app_exits(monkeypatch, tmp_path: Path) -> None:
+    item = Context.from_identifier("projects/demo", "/srv/d11", ("projects",))
+    seen = {}
+
+    class FakeWorkspaceApp:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def run(self):
+            return LaunchRequest(item, lambda config, context: seen.setdefault("launch", (config, context)) or 0)
+
+    monkeypatch.setattr("d11_workspace_manager.tui.WorkspaceApp", FakeWorkspaceApp)
+    result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "tui"])
+
+    assert result.exit_code == 0
+    assert seen["launch"][1] == item

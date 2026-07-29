@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from textual import work
 from textual.app import App, ComposeResult
@@ -18,6 +19,14 @@ from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
 from .inspection import ContextInspection, inspect_context
 from .launcher import launch_codex, open_shell
+
+
+@dataclass(frozen=True)
+class LaunchRequest:
+    """A command selected in the TUI and to be run after it exits."""
+
+    context: Context
+    operation: Callable[[Config, Context], int]
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -50,7 +59,7 @@ class MessageScreen(ModalScreen[None]):
         self.dismiss()
 
 
-class WorkspaceApp(App[None]):
+class WorkspaceApp(App[LaunchRequest | None]):
     """Master-detail TUI backed exclusively by the reusable application core."""
 
     TITLE = "D11 Workspace Manager"
@@ -210,22 +219,17 @@ class WorkspaceApp(App[None]):
         if self.selected is None:
             return
         context = self.selected
-        self.push_screen(ConfirmScreen(title, message), lambda accepted: self._launch(context, operation) if accepted else None)
+        self.push_screen(ConfirmScreen(title, message), lambda accepted: self._handoff(context, operation) if accepted else None)
 
-    def _launch(self, context: Context, operation: Callable[[Config, Context], int]) -> None:
-        try:
-            with self.suspend():
-                operation(self.config, context)
-        except WorkspaceManagerError as error:
-            self._show_error(error)
-            return
-        self.query_one("#status", Static).update("Sessione terminata.")
+    def _handoff(self, context: Context, operation: Callable[[Config, Context], int]) -> None:
+        """Close the UI before the CLI gives SSH the current terminal."""
+        self.exit(LaunchRequest(context, operation))
 
     def action_open_shell(self) -> None:
-        self._confirm("Aprire una shell remota", "La TUI sarà sospesa fino alla chiusura della shell.", open_shell)
+        self._confirm("Aprire una shell remota", "La TUI verrà chiusa e la shell remota userà questo terminale.", open_shell)
 
     def action_launch_codex(self) -> None:
-        self._confirm("Avviare Codex remoto", "La TUI sarà sospesa fino alla chiusura di Codex.", launch_codex)
+        self._confirm("Avviare Codex remoto", "La TUI verrà chiusa e Codex userà questo terminale.", launch_codex)
 
     def action_quit(self) -> None:
         self.exit()

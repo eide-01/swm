@@ -127,7 +127,10 @@ def tui(ctx: typer.Context) -> None:
     """Avvia l'interfaccia terminale interattiva Textual."""
     from .tui import WorkspaceApp
 
-    WorkspaceApp(_config(ctx), debug=ctx.obj["debug"]).run()
+    config = _config(ctx)
+    request = WorkspaceApp(config, debug=ctx.obj["debug"]).run()
+    if request is not None:
+        request.operation(config, request.context)
 
 
 def main() -> None:
