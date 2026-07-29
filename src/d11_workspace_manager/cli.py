@@ -14,7 +14,7 @@ from .contexts import Context, parse_identifier
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
 from .launcher import launch_codex, open_shell, require_context
-from .ssh import directory_accessible, directory_exists, run_ssh
+from .inspection import inspect_context
 
 app = typer.Typer(add_completion=False, help="Selettore SSH minimale per i workspace remoti D11.")
 
@@ -46,6 +46,9 @@ def callback(
     debug: Annotated[bool, typer.Option("--debug", help="Mostra traceback per errori previsti.")] = False,
 ) -> None:
     """Load configuration once for all commands."""
+    if "--help" in sys.argv or "-h" in sys.argv:
+        ctx.obj = {"config": None, "debug": debug}
+        return
     ctx.obj = {"config": load_config(config), "debug": debug}
 
 
@@ -115,11 +118,16 @@ def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="<dom
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)
     item = require_context(identifier, _contexts(config))
-    flags = ["compose.yaml", "compose.yml", "docker-compose.yml", ".git", "package.json", "pyproject.toml"]
-    quoted = " ".join(f"if test -e {__import__('shlex').quote(item.remote_path + '/' + flag)}; then printf '{flag}\\n'; fi" for flag in flags)
-    result = run_ssh(config, quoted)
-    found = set(result.stdout.splitlines())
-    typer.echo(f"dominio: {item.domain}\nnome: {item.name}\npercorso_relativo: {item.relative_path}\npercorso_remoto: {item.remote_path}\naccessibile: {'sì' if directory_accessible(config, item.remote_path) else 'no'}\ncompose: {'sì' if found & {'compose.yaml', 'compose.yml', 'docker-compose.yml'} else 'no'}\ngit: {'sì' if '.git' in found else 'no'}\ntecnologie: {', '.join(flag for flag in ('package.json', 'pyproject.toml') if flag in found) or 'nessuna'}")
+    inspection = inspect_context(config, item)
+    typer.echo(f"dominio: {item.domain}\nnome: {item.name}\npercorso_relativo: {item.relative_path}\npercorso_remoto: {item.remote_path}\naccessibile: {'sì' if inspection.accessible else 'no'}\ncompose: {'sì' if inspection.compose_present else 'no'}\ngit: {'sì' if inspection.git_present else 'no'}\ntecnologie: {', '.join(inspection.technologies) or 'nessuna'}")
+
+
+@app.command("tui")
+def tui(ctx: typer.Context) -> None:
+    """Avvia l'interfaccia terminale interattiva Textual."""
+    from .tui import WorkspaceApp
+
+    WorkspaceApp(_config(ctx), debug=ctx.obj["debug"]).run()
 
 
 def main() -> None:

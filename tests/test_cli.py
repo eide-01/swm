@@ -27,11 +27,8 @@ def test_cli_returns_nonzero_for_bad_config(tmp_path: Path) -> None:
 def test_inspect_only_reports_shallow_indicators(monkeypatch, tmp_path: Path) -> None:
     item = Context.from_identifier("projects/demo", "/srv/d11", ("projects",))
     monkeypatch.setattr("d11_workspace_manager.cli.discover_contexts", lambda _: [item])
-    monkeypatch.setattr("d11_workspace_manager.cli.directory_accessible", lambda *_: True)
-    monkeypatch.setattr(
-        "d11_workspace_manager.cli.run_ssh",
-        lambda *_: subprocess.CompletedProcess([], 0, "compose.yaml\n.git\npackage.json\n", ""),
-    )
+    from d11_workspace_manager.inspection import ContextInspection
+    monkeypatch.setattr("d11_workspace_manager.cli.inspect_context", lambda *_: ContextInspection(item, True, True, True, ("package.json",)))
     result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "inspect", "projects/demo"])
     assert result.exit_code == 0
     assert "compose: sì" in result.stdout and "git: sì" in result.stdout and "package.json" in result.stdout

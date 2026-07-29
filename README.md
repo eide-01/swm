@@ -1,25 +1,25 @@
 # D11 Workspace Manager
 
-CLI Python minimale per scegliere un contesto D11 remoto, aprire una login shell SSH oppure avviare Codex sul server. È un launcher: non amministra infrastruttura, Docker, deploy, backup, Git remoto o servizi.
+A minimal Python CLI and terminal UI for selecting a remote D11 context, opening an SSH login shell, or starting Codex on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
 
-## Percorsi
+## Paths
 
 - Repository: `~/d11/d11-workspace-manager`
-- Configurazione locale: `~/.config/d11-workspace-manager/config.toml`
-- Launcher pipx previsto: `~/.local/bin/d11`
-- Root remota: `/srv/d11`
+- Local configuration: `~/.config/d11-workspace-manager/config.toml`
+- Expected pipx launcher: `~/.local/bin/d11`
+- Remote root: `/srv/d11`
 
-La struttura remota rilevata è strettamente `/srv/d11/<domain>/<context>`, con i domini `infrastructure`, `projects` e `lab`. La discovery usa `find` con profondità esatta 2: non entra mai nelle directory interne dei contesti e non mantiene cache.
+The remote layout is strictly `/srv/d11/<domain>/<context>`, using the `infrastructure`, `projects`, and `lab` domains. Discovery uses `find` at exactly depth 2, never scans inside a context directory, and has no persistent cache.
 
-## Requisiti
+## Requirements
 
-Python 3.10+, client OpenSSH configurato per il server, e `pipx` per l'installazione operativa. La dipendenza runtime è [Typer](https://typer.tiangolo.com/); `pytest` è usato per i test. Su Python 3.10 serve inoltre `tomli`, installato automaticamente come dipendenza transitoria quando necessario.
+Python 3.10 or later, an OpenSSH client configured for the server, and `pipx` for the operational installation are required. Runtime dependencies are [Typer](https://typer.tiangolo.com/) and [Textual](https://textual.textualize.io/); `pytest` is used for tests. Python 3.10 also installs `tomli` automatically.
 
-Configurare prima l'accesso SSH (chiavi e, se desiderato, alias in `~/.ssh/config`), quindi verificare ad esempio `ssh d11-server`.
+Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`.
 
-## Installazione e configurazione
+## Installation and configuration
 
-Sviluppo locale:
+Local development setup:
 
 ```bash
 mkdir -p ~/d11
@@ -32,14 +32,14 @@ pip install -e '.[dev]'
 pytest
 ```
 
-Installazione operativa editable:
+Editable operational installation:
 
 ```bash
 cd ~/d11/d11-workspace-manager
 pipx install --editable .
 ```
 
-Se risulta già installato, usare `pipx reinstall d11-workspace-manager` (oppure il comando `pipx` equivalente disponibile sulla macchina), senza creare launcher manuali. Verificare con:
+If it is already installed, use `pipx reinstall d11-workspace-manager` (or the equivalent available pipx command), without creating a launcher manually. Verify the installation with:
 
 ```bash
 pipx list
@@ -47,9 +47,9 @@ command -v d11
 d11 --help
 ```
 
-Il risultato atteso di `command -v d11` è coerente con `~/.local/bin/d11`. Se quella directory non è nel `PATH`, eseguire `pipx ensurepath` e riaprire la shell (oppure modificare consapevolmente la propria configurazione shell).
+`command -v d11` should resolve to `~/.local/bin/d11`. If that directory is not in `PATH`, run `pipx ensurepath` and open a new shell, or update your shell configuration deliberately.
 
-Creare il file locale solo se non esiste già:
+Create the local configuration only when it does not already exist:
 
 ```bash
 mkdir -p ~/.config/d11-workspace-manager
@@ -57,7 +57,7 @@ cp ~/d11/d11-workspace-manager/config.example.toml ~/.config/d11-workspace-manag
 chmod 600 ~/.config/d11-workspace-manager/config.toml
 ```
 
-Esempio TOML:
+Example TOML configuration:
 
 ```toml
 [server]
@@ -69,12 +69,16 @@ root = "/srv/d11"
 allowed = ["infrastructure", "projects", "lab"]
 
 [discovery]
-exclude = [] # identificatori domain/context
+exclude = [] # domain/context identifiers
 ```
 
-`--config` permette di usare un file alternativo, per esempio `d11 --config /tmp/d11.toml list`.
+Use `--config` to select another configuration file, for example:
 
-## Comandi
+```bash
+d11 --config /tmp/d11.toml list
+```
+
+## Commands
 
 ```text
 d11 list
@@ -82,27 +86,32 @@ d11 list --json
 d11 refresh
 d11 open
 d11 open infrastructure/nocodb
-d11 codex projects/cliente-a
-d11 inspect projects/cliente-a
+d11 codex projects/client-a
+d11 inspect projects/client-a
+d11 tui
 d11 --debug list
 ```
 
-`list` e `refresh` eseguono sempre una nuova scansione. `list --json` produce un array ordinato per dominio e nome, con gli oggetti `{domain, name, relative_path, remote_path}` e chiavi ordinate. `open` senza identificatore usa prompt numerati per dominio, contesto e azione. `inspect` esegue controlli solo al primo livello: accessibilità, file Compose, `.git`, `package.json` e `pyproject.toml`; non legge contenuti, `.env`, segreti, database o directory runtime.
+`list` and `refresh` always perform a new scan. `list --json` produces a domain/name-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering. `open` without an identifier uses numbered prompts for domain, context, and action.
 
-## Sicurezza e limiti MVP
+`inspect` performs first-level checks only: accessibility, Compose files, `.git`, `package.json`, and `pyproject.toml`. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
 
-Gli identificatori accettati hanno esclusivamente forma `domain/context`: percorsi assoluti, componenti vuoti, `.`, `..`, traversal, separatori aggiuntivi e caratteri di controllo sono rifiutati in un unico punto del core. I comandi OpenSSH usano liste di argomenti senza `shell=True`; i percorsi usati dalla shell remota vengono quotati. Il programma non stampa credenziali e non legge file `.env`.
+`d11 tui` starts the Textual terminal user interface. It has a filterable context list and detail panel; press `r` to refresh, `i` to inspect, `o` to open a remote shell, `c` to start Codex, and `q` to quit. Shell and Codex actions require confirmation: the UI suspends its rendering, hands the terminal to the SSH session, and resumes when that session ends.
 
-Restano esclusi TUI Textual, finestre terminale, Docker, deploy, backup, registri/caching, daemon, Git dei progetti e qualsiasi modifica al server. Una futura TUI può riutilizzare i moduli `config`, `contexts`, `discovery`, `ssh` e `launcher`.
+## Security and MVP limits
 
-## Test
+The only accepted context form is `domain/context`. Absolute paths, empty components, `.`, `..`, path traversal, extra separators, and control characters are rejected centrally. OpenSSH receives argument lists without `shell=True`; paths included in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
+
+Terminal windows, Docker, deployment, backups, registries/caching, daemons, remote project Git management, and any server-side modifications remain out of scope. The Textual UI reuses the `config`, `contexts`, `discovery`, `inspection`, `ssh`, and `launcher` core modules.
+
+## Tests
 
 ```bash
 pytest
 ```
 
-I test unitari simulano OpenSSH e non richiedono un server reale. Il progetto non configura CI/CD né pubblica pacchetti.
+Unit tests mock OpenSSH and do not require a real server. Textual rendering and interaction are also covered without connecting to SSH. The project does not configure CI/CD or publish packages.
 
 ## GitHub
 
-Il remote previsto è `git@github.com:michelediss/d11-workspace-manager.git`, branch `master`. Se la repository GitHub non esiste, crearla dall'interfaccia GitHub e poi usare `git push -u origin master` solo dopo conferma esplicita. Questo progetto non esegue push automaticamente.
+The repository remote is `git@github.com:michelediss/d11-workspace-manager.git` on the `master` branch. Pushes are never performed automatically.
