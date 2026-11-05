@@ -1,0 +1,82 @@
+name: Build Ubuntu package
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install system packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes dpkg-dev python3-venv
+
+      - name: Run tests
+        run: |
+          python3 -m venv /tmp/d11-test-venv
+          /tmp/d11-test-venv/bin/python -m pip install --upgrade pip
+          /tmp/d11-test-venv/bin/python -m pip install '.[dev]'
+          /tmp/d11-test-venv/bin/python -m pytest
+
+      - name: Build isolated-venv deb
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          ARCH="$(dpkg --print-architecture)"
+          PACKAGE="d11-workspace-manager_${VERSION}_${ARCH}.deb"
+          INSTALL_ROOT="/opt/d11-workspace-manager"
+          STAGING="${RUNNER_TEMP}/d11-deb-root"
+
+          sudo /usr/bin/python3 -m venv "${INSTALL_ROOT}/venv"
+          sudo "${INSTALL_ROOT}/venv/bin/python" -m pip install --upgrade pip
+          sudo "${INSTALL_ROOT}/venv/bin/python" -m pip install .
+
+          mkdir -p "${STAGING}${INSTALL_ROOT}" "${STAGING}/usr/bin" "${STAGING}/DEBIAN"
+          sudo cp -a "${INSTALL_ROOT}/venv" "${STAGING}${INSTALL_ROOT}/"
+
+          cat > "${STAGING}/usr/bin/d11" <<'WRAPPER'
+          #!/bin/sh
+          exec /opt/d11-workspace-manager/venv/bin/d11 "$@"
+          WRAPPER
+          chmod 0755 "${STAGING}/usr/bin/d11"
+
+          cat > "${STAGING}/DEBIAN/control" <<CONTROL
+          Package: d11-workspace-manager
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${ARCH}
+          Depends: python3 (>= 3.12), python3 (<< 3.13), openssh-client
+          Maintainer: D11 Workspace Manager maintainers
+          Description: SSH workspace selector with isolated Python dependencies
+           Lists remote workspace directories and opens an SSH shell or OpenCode.
+          CONTROL
+
+          dpkg-deb --root-owner-group --build "${STAGING}" "${RUNNER_TEMP}/${PACKAGE}"
+
+          # Smoke-test the package installation and its generated CLI entry point.
+          sudo dpkg -i "${RUNNER_TEMP}/${PACKAGE}"
+          d11 --help
+
+          echo "package=${PACKAGE}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d11-workspace-manager-deb
+          path: ${{ runner.temp }}/${{ steps.package.outputs.package }}
+          if-no-files-found: error
+          retention-days: 30
