@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-package:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
           Section: utils
           Priority: optional
           Architecture: ${ARCH}
-          Depends: python3 (>= 3.12), python3 (<< 3.13), openssh-client
+          Depends: python3 (>= 3.14), python3 (<< 3.15), openssh-client
           Maintainer: D11 Workspace Manager maintainers
           Description: SSH workspace selector with isolated Python dependencies
            Lists remote workspace directories and opens an SSH shell or OpenCode.

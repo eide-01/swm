@@ -118,7 +118,7 @@ Unit tests mock OpenSSH and do not require a real server. Textual rendering and 
 
 ## Ubuntu package
 
-GitHub Actions builds an Ubuntu 24.04 amd64 `.deb` on every push to `main` (including merges) and runs the test suite before packaging. The package includes the application and its Python dependencies in an isolated virtual environment under `/opt/d11-workspace-manager`; it depends on the system Python 3.12 and OpenSSH client. Download the `d11-workspace-manager-deb` artifact from the successful workflow run, then install it with `sudo apt install ./d11-workspace-manager_*.deb`. The package is not published to an APT repository. Your per-user configuration remains at `~/.config/d11-workspace-manager/config.toml`.
+GitHub Actions builds an Ubuntu 26.04 amd64 `.deb` on every push to `main` (including merges) and runs the test suite before packaging. The package includes the application and its Python dependencies in an isolated virtual environment under `/opt/d11-workspace-manager`; it depends on the system Python 3.14 and OpenSSH client. Download the `d11-workspace-manager-deb` artifact from the successful workflow run, then install it with `sudo apt install ./d11-workspace-manager_*.deb`. The package is not published to an APT repository. Your per-user configuration remains at `~/.config/d11-workspace-manager/config.toml`.
 
 ## GitHub
 
