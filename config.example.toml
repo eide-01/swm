@@ -1,10 +1,10 @@
 [server]
 host = "d11-server"
 user = "miche"
-root = "/srv/d11"
+root = "/srv"
 
 [domains]
-allowed = ["infrastructure", "projects", "lab"]
+allowed = ["infra", "projects", "lab"]
 
 [discovery]
 exclude = []

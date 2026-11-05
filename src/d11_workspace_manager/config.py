@@ -60,7 +60,11 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
     if not isinstance(excluded_raw, list) or not all(isinstance(item, str) for item in excluded_raw):
         raise ConfigurationError("Configurazione non valida: discovery.exclude deve essere una lista.")
     try:
-        excluded = frozenset("/".join(parse_identifier(item, allowed_domains)) for item in excluded_raw)
+        for item in excluded_raw:
+            domain, name = parse_identifier(item, allowed_domains)
+            if not domain or item == domain:
+                raise InvalidContextError("Le esclusioni devono avere la forma <dominio>/<contesto>.")
+        excluded = frozenset(excluded_raw)
     except InvalidContextError as error:
         raise ConfigurationError(f"Configurazione non valida: discovery.exclude: {error}") from error
     return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded)

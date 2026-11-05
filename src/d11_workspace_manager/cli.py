@@ -13,7 +13,7 @@ from .config import DEFAULT_CONFIG_PATH, Config, load_config
 from .contexts import Context, parse_identifier
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
-from .launcher import launch_codex, open_shell, require_context
+from .launcher import launch_opencode, open_shell, require_context
 from .inspection import inspect_context
 
 app = typer.Typer(add_completion=False, help="Selettore SSH minimale per i workspace remoti D11.")
@@ -31,11 +31,11 @@ def _render_contexts(contexts: list[Context]) -> None:
     if not contexts:
         typer.echo("Nessun contesto disponibile.")
         return
-    current_domain = ""
+    current_domain = None
     for context in contexts:
         if context.domain != current_domain:
             current_domain = context.domain
-            typer.echo(f"{current_domain}:")
+            typer.echo(f"{current_domain or 'root'}:")
         typer.echo(f"  - {context.name}")
 
 
@@ -75,7 +75,7 @@ def _select_context(config: Config) -> Context | None:
         return None
     domains = sorted({item.domain for item in contexts})
     try:
-        for index, domain in enumerate(domains, 1): typer.echo(f"{index}. {domain}")
+        for index, domain in enumerate(domains, 1): typer.echo(f"{index}. {domain or config.root}")
         domain = domains[int(typer.prompt("Scegli il dominio")) - 1]
         choices = [item for item in contexts if item.domain == domain]
         for index, item in enumerate(choices, 1): typer.echo(f"{index}. {item.name}")
@@ -86,34 +86,34 @@ def _select_context(config: Config) -> Context | None:
 
 
 @app.command("open")
-def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(None, help="<dominio>/<contesto>")) -> None:
+def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(None, help="., <dominio> o <dominio>/<contesto>")) -> None:
     """Apre una login shell remota; senza argomento usa prompt numerati."""
     config = _config(ctx)
     if identifier is None:
         context = _select_context(config)
         if context is None: return
         try:
-            action = typer.prompt("1. terminale  2. Codex")
+            action = typer.prompt("1. terminale  2. OpenCode")
         except (typer.Abort, EOFError):
             typer.echo("Selezione annullata.", err=True); return
         if action == "1": open_shell(config, context)
-        elif action == "2": launch_codex(config, context)
+        elif action == "2": launch_opencode(config, context)
         else: typer.echo("Selezione non valida.", err=True)
         return
     parse_identifier(identifier, config.allowed_domains)
     open_shell(config, require_context(identifier, _contexts(config)))
 
 
-@app.command("codex")
-def codex(ctx: typer.Context, identifier: str = typer.Argument(..., help="<dominio>/<contesto>")) -> None:
-    """Avvia Codex sul server remoto nella directory selezionata."""
+@app.command("opencode")
+def opencode(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <dominio> o <dominio>/<contesto>")) -> None:
+    """Avvia OpenCode sul server remoto nella directory selezionata."""
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)
-    launch_codex(config, require_context(identifier, _contexts(config)))
+    launch_opencode(config, require_context(identifier, _contexts(config)))
 
 
 @app.command("inspect")
-def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="<dominio>/<contesto>")) -> None:
+def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <dominio> o <dominio>/<contesto>")) -> None:
     """Mostra solo indicatori superficiali del contesto remoto."""
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)

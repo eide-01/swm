@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 import subprocess
 
@@ -51,3 +52,17 @@ def test_tui_runs_selected_command_after_app_exits(monkeypatch, tmp_path: Path) 
 
     assert result.exit_code == 0
     assert seen["launch"][1] == item
+
+
+@pytest.mark.parametrize("identifier", [".", "projects", "projects/demo"])
+@pytest.mark.parametrize(("command", "operation"), [("open", "open_shell"), ("opencode", "launch_opencode")])
+def test_cli_launches_each_discovered_level(monkeypatch, tmp_path: Path, identifier: str, command: str, operation: str) -> None:
+    item = Context.from_identifier(identifier, "/srv", ("projects",))
+    seen = []
+    monkeypatch.setattr("d11_workspace_manager.cli.discover_contexts", lambda _: [item])
+    monkeypatch.setattr(f"d11_workspace_manager.cli.{operation}", lambda _config, context: seen.append(context))
+    config_path = write_config(tmp_path / "c.toml")
+    config_path.write_text(config_path.read_text().replace('/srv/d11', '/srv'))
+    result = CliRunner().invoke(app, ["--config", str(config_path), command, identifier])
+    assert result.exit_code == 0
+    assert seen == [item]

@@ -1,21 +1,21 @@
 # D11 Workspace Manager
 
-A minimal Python CLI and terminal UI for selecting a remote D11 context, opening an SSH login shell, or starting Codex on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
+A minimal Python CLI and terminal UI for selecting a remote D11 context, opening an SSH login shell, or starting OpenCode on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
 
 ## Paths
 
 - Repository: `~/d11/d11-workspace-manager`
 - Local configuration: `~/.config/d11-workspace-manager/config.toml`
 - Expected pipx launcher: `~/.local/bin/d11`
-- Remote root: `/srv/d11`
+- Remote root: `/srv`
 
-The remote layout is strictly `/srv/d11/<domain>/<context>`, using the `infrastructure`, `projects`, and `lab` domains. Discovery uses `find` at exactly depth 2, never scans inside a context directory, and has no persistent cache.
+The selectable directories are `/srv`, the configured domains `/srv/infra`, `/srv/projects`, `/srv/lab`, and their direct child directories. Discovery is limited to depth 2, never scans inside a context directory, and has no persistent cache.
 
 ## Requirements
 
-Python 3.10 or later, an OpenSSH client configured for the server, and `pipx` for the operational installation are required. Runtime dependencies are [Typer](https://typer.tiangolo.com/) and [Textual](https://textual.textualize.io/); `pytest` is used for tests. Python 3.10 also installs `tomli` automatically.
+Python 3.10 or later, an OpenSSH client configured for the server, and `pipx` for the operational installation are required. OpenCode must be installed on the server and available in the remote interactive shell. Runtime dependencies are [Typer](https://typer.tiangolo.com/) and [Textual](https://textual.textualize.io/); `pytest` is used for tests. Python 3.10 also installs `tomli` automatically.
 
-Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`.
+Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`. Every D11 connection uses OpenSSH; terminal and OpenCode sessions send an encrypted keepalive every 30 seconds and end after three unanswered probes (about 90 seconds), preventing silent disconnects on idle networks.
 
 ## Installation and configuration
 
@@ -63,14 +63,16 @@ Example TOML configuration:
 [server]
 host = "d11-server"
 user = "miche"
-root = "/srv/d11"
+root = "/srv"
 
 [domains]
-allowed = ["infrastructure", "projects", "lab"]
+allowed = ["infra", "projects", "lab"]
 
 [discovery]
 exclude = [] # domain/context identifiers
 ```
+
+If you already have a local configuration, update its `server.root` and `domains.allowed` values as above, and rename any `infrastructure/...` exclusions to `infra/...` where appropriate. The example file does not overwrite your existing configuration.
 
 Use `--config` to select another configuration file, for example:
 
@@ -85,22 +87,24 @@ d11 list
 d11 list --json
 d11 refresh
 d11 open
-d11 open infrastructure/nocodb
-d11 codex projects/client-a
+d11 open .
+d11 open lab
+d11 open infra/nocodb
+d11 opencode projects/client-a
 d11 inspect projects/client-a
 d11 tui
 d11 --debug list
 ```
 
-`list` and `refresh` always perform a new scan. `list --json` produces a domain/name-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering. `open` without an identifier uses numbered prompts for domain, context, and action.
+`list` and `refresh` always perform a new scan. `list --json` produces a domain/path-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering; the root has an empty domain and relative path `.`. `open` without an identifier uses numbered prompts for domain, context, and action.
 
 `inspect` performs first-level checks only: accessibility, Compose files, `.git`, `package.json`, and `pyproject.toml`. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
 
-`d11 tui` starts the Textual terminal user interface. It has a filterable context list and detail panel; press `r` to refresh, `i` to inspect, `o` to open a remote shell, `c` to start Codex, and `q` to quit. Shell and Codex actions require confirmation: after confirmation the TUI closes, then the selected SSH session takes over the current terminal. When that session ends, the terminal returns to its normal shell and the TUI does not reopen.
+`d11 tui` starts the Textual terminal user interface. As soon as discovery completes, focus is on the context list: use the up/down arrows to select a workspace, `Enter` to open its remote shell, or `Space` to start OpenCode immediately. Press `Tab` to switch between the list and the text search. With the list focused, press `i` to inspect the selected directory, `r` to refresh, or `q` to quit; in the search field these letters are ordinary text. The domain filter is a navbar: use the left/right arrows at any time to cycle through `Tutti` and the configured domains. Shell and OpenCode handoffs close the TUI immediately, then the selected SSH session takes over the current terminal. When that session ends, the terminal returns to its normal shell and the TUI does not reopen.
 
 ## Security and MVP limits
 
-The only accepted context form is `domain/context`. Absolute paths, empty components, `.`, `..`, path traversal, extra separators, and control characters are rejected centrally. OpenSSH receives argument lists without `shell=True`; paths included in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
+Accepted identifiers are `.` (the configured root), `domain`, and `domain/context`. Absolute paths, empty components, embedded `.` or `..`, path traversal, extra separators, and control characters are rejected centrally. Only currently discovered directories are selectable. OpenSSH receives argument lists without `shell=True`; paths included in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
 
 Terminal windows, Docker, deployment, backups, registries/caching, daemons, remote project Git management, and any server-side modifications remain out of scope. The Textual UI reuses the `config`, `contexts`, `discovery`, `inspection`, `ssh`, and `launcher` core modules.
 

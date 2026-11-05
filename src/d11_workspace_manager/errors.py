@@ -25,5 +25,5 @@ class ContextNotFoundError(WorkspaceManagerError):
     """A requested context is not part of the current discovery."""
 
 
-class CodexUnavailableError(WorkspaceManagerError):
-    """The remote Codex executable is not available."""
+class OpenCodeUnavailableError(WorkspaceManagerError):
+    """The remote OpenCode executable is not available."""

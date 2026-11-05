@@ -9,6 +9,31 @@ from .config import Config
 from .errors import SSHError
 
 DEFAULT_TIMEOUT = 15
+KEEPALIVE_INTERVAL = 30
+KEEPALIVE_COUNT_MAX = 3
+
+
+def _connection_options(timeout: int = DEFAULT_TIMEOUT, *, batch_mode: bool) -> list[str]:
+    """Return the shared OpenSSH options used by every connection.
+
+    ServerAlive probes traverse the encrypted SSH channel, so they keep idle
+    terminal sessions alive through NATs and report an unreachable server after
+    roughly ``KEEPALIVE_INTERVAL * KEEPALIVE_COUNT_MAX`` seconds.
+    """
+    options = ["-o", f"ConnectTimeout={timeout}"]
+    if batch_mode:
+        options[:0] = ["-o", "BatchMode=yes"]
+    options.extend(
+        [
+            "-o",
+            "TCPKeepAlive=yes",
+            "-o",
+            f"ServerAliveInterval={KEEPALIVE_INTERVAL}",
+            "-o",
+            f"ServerAliveCountMax={KEEPALIVE_COUNT_MAX}",
+        ]
+    )
+    return options
 
 
 def ssh_destination(config: Config) -> str:
@@ -20,7 +45,7 @@ def ssh_destination(config: Config) -> str:
 
 def run_ssh(config: Config, remote_command: str, timeout: int = DEFAULT_TIMEOUT) -> subprocess.CompletedProcess[str]:
     """Run a non-interactive SSH command and map failures to ``SSHError``."""
-    args = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", ssh_destination(config), remote_command]
+    args = ["ssh", *_connection_options(timeout, batch_mode=True), ssh_destination(config), remote_command]
     try:
         result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -32,9 +57,10 @@ def run_ssh(config: Config, remote_command: str, timeout: int = DEFAULT_TIMEOUT)
 
 
 def run_ssh_interactive(config: Config, remote_command: str) -> int:
-    """Run an interactive TTY session, deliberately without a timeout."""
+    """Run an interactive TTY session with SSH keepalives and no process timeout."""
     try:
-        return subprocess.run(["ssh", "-t", ssh_destination(config), remote_command], check=False).returncode
+        args = ["ssh", "-t", *_connection_options(batch_mode=False), ssh_destination(config), remote_command]
+        return subprocess.run(args, check=False).returncode
     except OSError as error:
         raise SSHError(f"Impossibile avviare SSH: {error}") from error
 
@@ -70,10 +96,10 @@ def _test_path(config: Config, remote_path: str, flag: str) -> bool:
     return True
 
 
-def codex_available(config: Config) -> bool:
-    """Check Codex and Node.js in the remote interactive-shell environment."""
+def opencode_available(config: Config) -> bool:
+    """Check OpenCode in the remote interactive-shell environment."""
     try:
-        run_ssh(config, "exec \"${SHELL:-/bin/bash}\" -ic 'command -v codex >/dev/null 2>&1 && command -v node >/dev/null 2>&1'")
+        run_ssh(config, "exec \"${SHELL:-/bin/bash}\" -ic 'command -v opencode >/dev/null 2>&1'")
     except SSHError:
         return False
     return True

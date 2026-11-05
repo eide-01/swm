@@ -1,7 +1,7 @@
 import subprocess
 
 from d11_workspace_manager.config import Config
-from d11_workspace_manager.ssh import codex_available, directory_exists, run_ssh, ssh_destination
+from d11_workspace_manager.ssh import opencode_available, directory_exists, run_ssh, run_ssh_interactive, ssh_destination
 
 
 def config() -> Config:
@@ -16,7 +16,24 @@ def test_builds_safe_ssh_argument_list(monkeypatch) -> None:
     monkeypatch.setattr("d11_workspace_manager.ssh.subprocess.run", fake_run)
     run_ssh(config(), "true")
     assert seen["args"][:5] == ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
-    assert seen["args"][5] == "miche@d11-alias"
+    assert seen["args"][-2] == "miche@d11-alias"
+    assert "ServerAliveInterval=30" in seen["args"]
+    assert "ServerAliveCountMax=3" in seen["args"]
+
+
+def test_interactive_session_uses_ssh_keepalive(monkeypatch) -> None:
+    seen = {}
+
+    def fake_run(args, **kwargs):
+        seen["args"] = args
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr("d11_workspace_manager.ssh.subprocess.run", fake_run)
+    assert run_ssh_interactive(config(), "exec bash") == 0
+    assert seen["args"][:2] == ["ssh", "-t"]
+    assert "TCPKeepAlive=yes" in seen["args"]
+    assert "ServerAliveInterval=30" in seen["args"]
+    assert "ServerAliveCountMax=3" in seen["args"]
 
 
 def test_nonexistent_directory_is_false(monkeypatch) -> None:
@@ -28,7 +45,7 @@ def test_destination_supports_ssh_alias() -> None:
     assert ssh_destination(config()) == "miche@d11-alias"
 
 
-def test_codex_check_uses_remote_login_shell(monkeypatch) -> None:
+def test_opencode_check_uses_remote_login_shell(monkeypatch) -> None:
     seen = {}
 
     def fake_run(args, **kwargs):
@@ -36,5 +53,6 @@ def test_codex_check_uses_remote_login_shell(monkeypatch) -> None:
         return subprocess.CompletedProcess(args, 0, "", "")
 
     monkeypatch.setattr("d11_workspace_manager.ssh.subprocess.run", fake_run)
-    assert codex_available(config()) is True
-    assert "-ic" in seen["command"] and "command -v node" in seen["command"]
+    assert opencode_available(config()) is True
+    assert "-ic" in seen["command"] and "command -v opencode" in seen["command"]
+    assert "command -v node" not in seen["command"]

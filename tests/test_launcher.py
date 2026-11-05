@@ -2,8 +2,8 @@ import pytest
 
 from d11_workspace_manager.config import Config
 from d11_workspace_manager.contexts import Context
-from d11_workspace_manager.errors import CodexUnavailableError, ContextNotFoundError
-from d11_workspace_manager.launcher import launch_codex, require_context
+from d11_workspace_manager.errors import OpenCodeUnavailableError, ContextNotFoundError
+from d11_workspace_manager.launcher import launch_opencode, require_context
 
 
 def config() -> Config:
@@ -19,17 +19,17 @@ def test_context_must_be_currently_discovered() -> None:
         require_context("projects/demo", [])
 
 
-def test_codex_unavailable(monkeypatch) -> None:
+def test_opencode_unavailable(monkeypatch) -> None:
     monkeypatch.setattr("d11_workspace_manager.launcher.directory_exists", lambda *_: True)
-    monkeypatch.setattr("d11_workspace_manager.launcher.codex_available", lambda *_: False)
-    with pytest.raises(CodexUnavailableError):
-        launch_codex(config(), context())
+    monkeypatch.setattr("d11_workspace_manager.launcher.opencode_available", lambda *_: False)
+    with pytest.raises(OpenCodeUnavailableError):
+        launch_opencode(config(), context())
 
 
-def test_codex_launches_interactively(monkeypatch) -> None:
+def test_opencode_launches_interactively(monkeypatch) -> None:
     seen = {}
     monkeypatch.setattr("d11_workspace_manager.launcher.directory_exists", lambda *_: True)
-    monkeypatch.setattr("d11_workspace_manager.launcher.codex_available", lambda *_: True)
+    monkeypatch.setattr("d11_workspace_manager.launcher.opencode_available", lambda *_: True)
     monkeypatch.setattr("d11_workspace_manager.launcher.run_ssh_interactive", lambda _, command: seen.setdefault("command", command) or 0)
-    launch_codex(config(), context())
-    assert "cd /srv/d11/projects/demo" in seen["command"] and "-ic 'exec codex'" in seen["command"]
+    launch_opencode(config(), context())
+    assert "cd /srv/d11/projects/demo" in seen["command"] and "-ic 'exec opencode'" in seen["command"]

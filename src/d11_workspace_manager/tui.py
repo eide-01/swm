@@ -8,9 +8,10 @@ from dataclasses import dataclass
 
 from textual import work
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Select, Static
+from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Static
 from rich.markup import escape
 
 from .config import Config
@@ -18,7 +19,7 @@ from .contexts import Context
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
 from .inspection import ContextInspection, inspect_context
-from .launcher import launch_codex, open_shell
+from .launcher import launch_opencode, open_shell
 
 
 @dataclass(frozen=True)
@@ -27,21 +28,6 @@ class LaunchRequest:
 
     context: Context
     operation: Callable[[Config, Context], int]
-
-
-class ConfirmScreen(ModalScreen[bool]):
-    """Minimal confirmation dialog for commands that take over the terminal."""
-
-    def __init__(self, title: str, message: str) -> None:
-        super().__init__()
-        self.title = title
-        self.message = message
-
-    def compose(self) -> ComposeResult:
-        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message), Horizontal(Button("Annulla", id="cancel"), Button("Continua", id="confirm", variant="primary")), classes="dialog")
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "confirm")
 
 
 class MessageScreen(ModalScreen[None]):
@@ -74,8 +60,8 @@ class WorkspaceApp(App[LaunchRequest | None]):
     #details { width: 1fr; padding: 3 4; }
     #sidebar-title { color: #70d6c4; text-style: bold; margin-bottom: 1; }
     #sidebar-hint { color: #8799ad; margin-bottom: 1; }
-    #domain, #filter { margin-bottom: 1; }
-    #domain { background: #142231; color: #e9eef5; border: round #38516a; }
+    #filter { margin-bottom: 1; }
+    #domain-nav { color: #9eb1c4; height: auto; padding: 0 1; }
     #filter { background: #101c28; color: #e9eef5; border: tall #38516a; }
     #filter:focus { border: tall #70d6c4; }
     #contexts { height: 1fr; background: #101923; border: tall #26384b; }
@@ -91,11 +77,13 @@ class WorkspaceApp(App[LaunchRequest | None]):
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
     """
     BINDINGS = [
-        ("r", "refresh", "Aggiorna"),
-        ("i", "inspect", "Ispeziona"),
-        ("o", "open_shell", "Shell"),
-        ("c", "launch_codex", "Codex"),
-        ("q", "quit", "Esci"),
+        Binding("left", "previous_domain", "Dominio precedente", show=False, priority=True),
+        Binding("right", "next_domain", "Dominio successivo", show=False, priority=True),
+        Binding("enter", "open_shell", "Terminale", priority=True),
+        Binding("space", "launch_opencode", "OpenCode", priority=True),
+        Binding("r", "refresh", "Aggiorna"),
+        Binding("i", "inspect", "Informazioni"),
+        Binding("q", "quit", "Esci"),
     ]
 
     def __init__(self, config: Config, debug: bool = False) -> None:
@@ -105,6 +93,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self.contexts: list[Context] = []
         self.selected: Context | None = None
         self.inspection: ContextInspection | None = None
+        self._active_domain = "Tutti"
         self._ui_ready = False
 
     def compose(self) -> ComposeResult:
@@ -112,10 +101,10 @@ class WorkspaceApp(App[LaunchRequest | None]):
         with Horizontal(id="main"):
             with Vertical(id="sidebar"):
                 yield Static("CONTESTI REMOTI", id="sidebar-title")
-                yield Static("Filtra, seleziona, poi apri una sessione.", id="sidebar-hint")
-                yield Select([(domain, domain) for domain in ("Tutti", *self.config.allowed_domains)], value="Tutti", prompt="Tutti i domini", id="domain")
-                yield Input(placeholder="Cerca nome o dominio", id="filter")
+                yield Static("Tab lista/ricerca · ↑↓ seleziona\nInvio terminale · Spazio OpenCode", id="sidebar-hint")
                 yield OptionList(id="contexts")
+                yield Input(placeholder="Cerca nome o dominio", id="filter")
+                yield Static("", id="domain-nav")
             with Vertical(id="details"):
                 yield Static("WORKSPACE", id="details-kicker")
                 yield Static("In attesa della discovery remota…", id="details-text")
@@ -128,13 +117,23 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self.action_refresh()
 
     def _filtered_contexts(self) -> list[Context]:
-        domain = self.query_one("#domain", Select).value
         search = self.query_one("#filter", Input).value.casefold().strip()
         return [
             context for context in self.contexts
-            if (domain == "Tutti" or context.domain == domain)
+            if (self._active_domain == "Tutti" or context.domain == self._active_domain)
             and (not search or search in context.identifier.casefold())
         ]
+
+    def _render_domain_nav(self) -> None:
+        """Show the current domain filter as a compact, keyboard-first navbar."""
+        items = []
+        for domain in ("Tutti", *self.config.allowed_domains):
+            label = escape(domain)
+            if domain == self._active_domain:
+                items.append(f"[#0c1219 on #70d6c4] {label} [/]")
+            else:
+                items.append(f"[#9eb1c4] {label} [/]")
+        self.query_one("#domain-nav", Static).update("[b]DOMINI[/]  " + "  ".join(items) + "  [dim]← →[/]")
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -146,7 +145,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
             self.selected = None
             self._render_details()
             return
-        view.add_options(f"[#70d6c4]{escape(context.domain)}[/]  {escape(context.name)}" for context in filtered)
+        view.add_options(f"[#70d6c4]{escape(context.domain or 'root')}[/]  {escape(context.name)}" for context in filtered)
         if self.selected and self.selected in filtered:
             view.highlighted = filtered.index(self.selected)
         else:
@@ -163,7 +162,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
             panel.update("[b]Nessun contesto selezionato.[/]\n\nUsa il filtro o scegli un dominio per trovare un workspace remoto.")
             return
         item = self.selected
-        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]PERCORSO RELATIVO[/]  {escape(item.relative_path)}", f"[dim]PERCORSO REMOTO[/]    {escape(item.remote_path)}", "", "Premi [b]i[/] per l’ispezione, [b]o[/] per la shell o [b]c[/] per Codex."]
+        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]PERCORSO RELATIVO[/]  {escape(item.relative_path)}", f"[dim]PERCORSO REMOTO[/]    {escape(item.remote_path)}", "", "[b]Invio[/] apre la shell · [b]Spazio[/] avvia OpenCode · [b]i[/] mostra informazioni (dalla lista)."]
         if self.inspection and self.inspection.context == item:
             inspection = self.inspection
             lines.extend(["", f"Accessibile: {'sì' if inspection.accessible else 'no'}", f"Compose: {'sì' if inspection.compose_present else 'no'}", f"Git: {'sì' if inspection.git_present else 'no'}", f"Tecnologie: {', '.join(inspection.technologies) or 'nessuna'}"])
@@ -188,7 +187,9 @@ class WorkspaceApp(App[LaunchRequest | None]):
         """Apply discovery results on Textual's UI thread."""
         self.contexts = contexts
         self.inspection = None
+        self._render_domain_nav()
         self._schedule_render()
+        self.query_one("#contexts", OptionList).focus()
         self.query_one("#status", Static).update(f"{len(contexts)} contesti rilevati.")
 
     @work(exclusive=True)
@@ -215,31 +216,41 @@ class WorkspaceApp(App[LaunchRequest | None]):
             self.query_one("#status", Static).update("Ispezione superficiale in corso…")
             self._inspect(self.selected)
 
-    def _confirm(self, title: str, message: str, operation: Callable[[Config, Context], int]) -> None:
-        if self.selected is None:
-            return
-        context = self.selected
-        self.push_screen(ConfirmScreen(title, message), lambda accepted: self._handoff(context, operation) if accepted else None)
+    def _change_domain(self, delta: int) -> None:
+        domains = ("Tutti", *self.config.allowed_domains)
+        index = domains.index(self._active_domain)
+        self._active_domain = domains[(index + delta) % len(domains)]
+        self.inspection = None
+        self._render_domain_nav()
+        self._schedule_render()
+
+    def action_previous_domain(self) -> None:
+        self._change_domain(-1)
+
+    def action_next_domain(self) -> None:
+        self._change_domain(1)
 
     def _handoff(self, context: Context, operation: Callable[[Config, Context], int]) -> None:
         """Close the UI before the CLI gives SSH the current terminal."""
         self.exit(LaunchRequest(context, operation))
 
     def action_open_shell(self) -> None:
-        self._confirm("Aprire una shell remota", "La TUI verrà chiusa e la shell remota userà questo terminale.", open_shell)
+        if self.selected is not None:
+            self._handoff(self.selected, open_shell)
 
-    def action_launch_codex(self) -> None:
-        self._confirm("Avviare Codex remoto", "La TUI verrà chiusa e Codex userà questo terminale.", launch_codex)
+    def action_launch_opencode(self) -> None:
+        if self.selected is not None:
+            self._handoff(self.selected, launch_opencode)
 
     def action_quit(self) -> None:
         self.exit()
 
-    def on_input_changed(self, _: Input.Changed) -> None:
+    def on_input_changed(self, event: Input.Changed) -> None:
         if self._ui_ready:
-            self._schedule_render()
-
-    def on_select_changed(self, _: Select.Changed) -> None:
-        if self._ui_ready:
+            if event.input.value.endswith(" "):
+                event.input.value = event.input.value[:-1]
+                self.action_launch_opencode()
+                return
             self._schedule_render()
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:

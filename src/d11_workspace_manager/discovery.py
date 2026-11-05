@@ -15,19 +15,21 @@ def parse_discovery_output(output: str, config: Config) -> list[Context]:
     contexts: dict[str, Context] = {}
     for raw_line in output.splitlines():
         identifier = raw_line.strip()
-        if not identifier or identifier.startswith(".") or "/." in identifier or identifier in config.excluded:
+        if identifier.startswith("./"):
+            identifier = identifier[2:] or "."
+        if not identifier or (identifier != "." and identifier.startswith(".")) or "/." in identifier or identifier in config.excluded:
             continue
         try:
             context = Context.from_identifier(identifier, config.root, config.allowed_domains)
         except InvalidContextError:
             continue
         contexts[context.identifier] = context
-    return sorted(contexts.values(), key=lambda item: (item.domain, item.name))
+    return sorted(contexts.values(), key=lambda item: (item.domain, item.relative_path))
 
 
 def discover_contexts(config: Config) -> list[Context]:
     """Execute exactly one shallow remote scan; no results are cached."""
-    command = f"find {shlex.quote(config.root)} -mindepth 2 -maxdepth 2 -type d -printf '%P\\n'"
+    command = f"find {shlex.quote(config.root)} -maxdepth 2 -type d -printf './%P\\n'"
     try:
         result = run_ssh(config, command)
     except SSHError as error:
