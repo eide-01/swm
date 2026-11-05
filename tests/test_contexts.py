@@ -18,7 +18,7 @@ def test_rejects_malicious_context_identifiers(identifier: str) -> None:
 
 
 def test_rejects_disallowed_domain() -> None:
-    with pytest.raises(InvalidContextError, match="non consentito"):
+    with pytest.raises(InvalidContextError, match="not allowed"):
         parse_identifier("infrastructure/nocodb", ("projects",))
 
 

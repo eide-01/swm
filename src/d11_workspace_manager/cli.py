@@ -16,7 +16,7 @@ from .errors import WorkspaceManagerError
 from .launcher import launch_opencode, open_shell, require_context
 from .inspection import inspect_context
 
-app = typer.Typer(add_completion=False, help="Selettore SSH minimale per i workspace remoti D11.")
+app = typer.Typer(add_completion=False, help="Minimal SSH selector for remote D11 workspaces.")
 
 
 def _config(ctx: typer.Context) -> Config:
@@ -29,7 +29,7 @@ def _contexts(config: Config) -> list[Context]:
 
 def _render_contexts(contexts: list[Context]) -> None:
     if not contexts:
-        typer.echo("Nessun contesto disponibile.")
+        typer.echo("No directories available.")
         return
     current_domain = None
     for context in contexts:
@@ -42,8 +42,8 @@ def _render_contexts(contexts: list[Context]) -> None:
 @app.callback()
 def callback(
     ctx: typer.Context,
-    config: Annotated[Path, typer.Option("--config", help="File TOML alternativo.")] = DEFAULT_CONFIG_PATH,
-    debug: Annotated[bool, typer.Option("--debug", help="Mostra traceback per errori previsti.")] = False,
+    config: Annotated[Path, typer.Option("--config", help="Alternative TOML configuration file.")] = DEFAULT_CONFIG_PATH,
+    debug: Annotated[bool, typer.Option("--debug", help="Show tracebacks for expected errors.")] = False,
 ) -> None:
     """Load configuration once for all commands."""
     if "--help" in sys.argv or "-h" in sys.argv:
@@ -53,8 +53,8 @@ def callback(
 
 
 @app.command("list")
-def list_contexts(ctx: typer.Context, json_output: Annotated[bool, typer.Option("--json", help="Output JSON stabile.")] = False) -> None:
-    """Esegue la discovery remota e mostra i contesti correnti."""
+def list_contexts(ctx: typer.Context, json_output: Annotated[bool, typer.Option("--json", help="Stable JSON output.")] = False) -> None:
+    """Discover and list currently available remote directories."""
     contexts = _contexts(_config(ctx))
     if json_output:
         typer.echo(json.dumps([{"domain": c.domain, "name": c.name, "relative_path": c.relative_path, "remote_path": c.remote_path} for c in contexts], ensure_ascii=False, sort_keys=True))
@@ -64,67 +64,67 @@ def list_contexts(ctx: typer.Context, json_output: Annotated[bool, typer.Option(
 
 @app.command("refresh")
 def refresh(ctx: typer.Context) -> None:
-    """Riesegue esplicitamente la discovery, senza cache persistente."""
+    """Run remote discovery again without using a persistent cache."""
     _render_contexts(_contexts(_config(ctx)))
 
 
 def _select_context(config: Config) -> Context | None:
     contexts = _contexts(config)
     if not contexts:
-        typer.echo("Nessun contesto disponibile.")
+        typer.echo("No directories available.")
         return None
     domains = sorted({item.domain for item in contexts})
     try:
         for index, domain in enumerate(domains, 1): typer.echo(f"{index}. {domain or config.root}")
-        domain = domains[int(typer.prompt("Scegli il dominio")) - 1]
+        domain = domains[int(typer.prompt("Choose a domain")) - 1]
         choices = [item for item in contexts if item.domain == domain]
         for index, item in enumerate(choices, 1): typer.echo(f"{index}. {item.name}")
-        return choices[int(typer.prompt("Scegli il contesto")) - 1]
+        return choices[int(typer.prompt("Choose a directory")) - 1]
     except (ValueError, IndexError, typer.Abort, EOFError):
-        typer.echo("Selezione annullata o non valida.", err=True)
+        typer.echo("Selection cancelled or invalid.", err=True)
         return None
 
 
 @app.command("open")
-def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(None, help="., <dominio> o <dominio>/<contesto>")) -> None:
-    """Apre una login shell remota; senza argomento usa prompt numerati."""
+def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>")) -> None:
+    """Open a remote login shell; without an identifier, show numbered prompts."""
     config = _config(ctx)
     if identifier is None:
         context = _select_context(config)
         if context is None: return
         try:
-            action = typer.prompt("1. terminale  2. OpenCode")
+            action = typer.prompt("1. Shell  2. OpenCode")
         except (typer.Abort, EOFError):
-            typer.echo("Selezione annullata.", err=True); return
+            typer.echo("Selection cancelled.", err=True); return
         if action == "1": open_shell(config, context)
         elif action == "2": launch_opencode(config, context)
-        else: typer.echo("Selezione non valida.", err=True)
+        else: typer.echo("Invalid selection.", err=True)
         return
     parse_identifier(identifier, config.allowed_domains)
     open_shell(config, require_context(identifier, _contexts(config)))
 
 
 @app.command("opencode")
-def opencode(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <dominio> o <dominio>/<contesto>")) -> None:
-    """Avvia OpenCode sul server remoto nella directory selezionata."""
+def opencode(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>")) -> None:
+    """Start OpenCode on the remote server in the selected directory."""
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)
     launch_opencode(config, require_context(identifier, _contexts(config)))
 
 
 @app.command("inspect")
-def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <dominio> o <dominio>/<contesto>")) -> None:
-    """Mostra solo indicatori superficiali del contesto remoto."""
+def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>")) -> None:
+    """Show basic metadata about a remote directory."""
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)
     item = require_context(identifier, _contexts(config))
     inspection = inspect_context(config, item)
-    typer.echo(f"dominio: {item.domain}\nnome: {item.name}\npercorso_relativo: {item.relative_path}\npercorso_remoto: {item.remote_path}\naccessibile: {'sì' if inspection.accessible else 'no'}\ncompose: {'sì' if inspection.compose_present else 'no'}\ngit: {'sì' if inspection.git_present else 'no'}\ntecnologie: {', '.join(inspection.technologies) or 'nessuna'}")
+    typer.echo(f"domain: {item.domain}\nname: {item.name}\nrelative_path: {item.relative_path}\nremote_path: {item.remote_path}\naccessible: {'yes' if inspection.accessible else 'no'}\ncompose: {'yes' if inspection.compose_present else 'no'}\ngit: {'yes' if inspection.git_present else 'no'}")
 
 
 @app.command("tui")
 def tui(ctx: typer.Context) -> None:
-    """Avvia l'interfaccia terminale interattiva Textual."""
+    """Start the interactive Textual terminal interface."""
     from .tui import WorkspaceApp
 
     config = _config(ctx)
@@ -140,10 +140,10 @@ def main() -> None:
     except WorkspaceManagerError as error:
         if "--debug" in sys.argv:
             raise
-        typer.echo(f"Errore: {error}", err=True)
+        typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1)
     except KeyboardInterrupt:
-        typer.echo("Operazione annullata.", err=True)
+        typer.echo("Operation cancelled.", err=True)
         raise typer.Exit(code=130)
 
 

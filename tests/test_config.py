@@ -15,7 +15,7 @@ def test_loads_valid_configuration(tmp_path: Path) -> None:
 
 
 def test_missing_configuration_fails(tmp_path: Path) -> None:
-    with pytest.raises(ConfigurationError, match="non trovato"):
+    with pytest.raises(ConfigurationError, match="not found"):
         load_config(tmp_path / "missing.toml")
 
 

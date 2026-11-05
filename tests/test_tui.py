@@ -26,10 +26,10 @@ def test_tui_refresh_filter_and_inspect(monkeypatch) -> None:
             await asyncio.sleep(0.1)
             assert app.query_one("#contexts").option_count == 1
             assert app.focused is app.query_one("#filter")
-            monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, False, ("pyproject.toml",))))
+            monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, False)))
             await pilot.press("tab", "i")
             await asyncio.sleep(0.1)
-            assert "Compose: sì" in str(app.query_one("#details-text").render())
+            assert "Compose: yes" in str(app.query_one("#details-text").render())
 
     asyncio.run(scenario())
 

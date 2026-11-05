@@ -39,7 +39,7 @@ class MessageScreen(ModalScreen[None]):
         self.message = message
 
     def compose(self) -> ComposeResult:
-        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message), Button("Chiudi", id="close", variant="primary"), classes="dialog")
+        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message), Button("Close", id="close", variant="primary"), classes="dialog")
 
     def on_button_pressed(self, _: Button.Pressed) -> None:
         self.dismiss()
@@ -77,13 +77,13 @@ class WorkspaceApp(App[LaunchRequest | None]):
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
     """
     BINDINGS = [
-        Binding("left", "previous_domain", "Dominio precedente", show=False, priority=True),
-        Binding("right", "next_domain", "Dominio successivo", show=False, priority=True),
-        Binding("enter", "open_shell", "Terminale", priority=True),
+        Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
+        Binding("right", "next_domain", "Next domain", show=False, priority=True),
+        Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("space", "launch_opencode", "OpenCode", priority=True),
-        Binding("r", "refresh", "Aggiorna"),
-        Binding("i", "inspect", "Informazioni"),
-        Binding("q", "quit", "Esci"),
+        Binding("r", "refresh", "Refresh"),
+        Binding("i", "inspect", "Info"),
+        Binding("q", "quit", "Quit"),
     ]
 
     def __init__(self, config: Config, debug: bool = False) -> None:
@@ -93,21 +93,21 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self.contexts: list[Context] = []
         self.selected: Context | None = None
         self.inspection: ContextInspection | None = None
-        self._active_domain = "Tutti"
+        self._active_domain = "All"
         self._ui_ready = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
         with Horizontal(id="main"):
             with Vertical(id="sidebar"):
-                yield Static("CONTESTI REMOTI", id="sidebar-title")
-                yield Static("Tab lista/ricerca · ↑↓ seleziona\nInvio terminale · Spazio OpenCode", id="sidebar-hint")
+                yield Static("REMOTE DIRECTORIES", id="sidebar-title")
+                yield Static("Tab list/search · ↑↓ select\nEnter shell · Space OpenCode", id="sidebar-hint")
                 yield OptionList(id="contexts")
-                yield Input(placeholder="Cerca nome o dominio", id="filter")
+                yield Input(placeholder="Search name or domain", id="filter")
                 yield Static("", id="domain-nav")
             with Vertical(id="details"):
                 yield Static("WORKSPACE", id="details-kicker")
-                yield Static("In attesa della discovery remota…", id="details-text")
+                yield Static("Waiting for remote discovery…", id="details-text")
                 yield Static("", id="status")
         yield Footer()
 
@@ -120,20 +120,20 @@ class WorkspaceApp(App[LaunchRequest | None]):
         search = self.query_one("#filter", Input).value.casefold().strip()
         return [
             context for context in self.contexts
-            if (self._active_domain == "Tutti" or context.domain == self._active_domain)
+            if (self._active_domain == "All" or context.domain == self._active_domain)
             and (not search or search in context.identifier.casefold())
         ]
 
     def _render_domain_nav(self) -> None:
         """Show the current domain filter as a compact, keyboard-first navbar."""
         items = []
-        for domain in ("Tutti", *self.config.allowed_domains):
+        for domain in ("All", *self.config.allowed_domains):
             label = escape(domain)
             if domain == self._active_domain:
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
             else:
                 items.append(f"[#9eb1c4] {label} [/]")
-        self.query_one("#domain-nav", Static).update("[b]DOMINI[/]  " + "  ".join(items) + "  [dim]← →[/]")
+        self.query_one("#domain-nav", Static).update("[b]DOMAINS[/]  " + "  ".join(items) + "  [dim]← →[/]")
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -141,7 +141,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
         view.clear_options()
         filtered = self._filtered_contexts()
         if not filtered:
-            view.add_option("Nessun contesto corrispondente")
+            view.add_option("No matching directories")
             self.selected = None
             self._render_details()
             return
@@ -159,20 +159,20 @@ class WorkspaceApp(App[LaunchRequest | None]):
     def _render_details(self) -> None:
         panel = self.query_one("#details-text", Static)
         if self.selected is None:
-            panel.update("[b]Nessun contesto selezionato.[/]\n\nUsa il filtro o scegli un dominio per trovare un workspace remoto.")
+            panel.update("[b]No directory selected.[/]\n\nUse search or choose a domain to find a remote workspace.")
             return
         item = self.selected
-        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]PERCORSO RELATIVO[/]  {escape(item.relative_path)}", f"[dim]PERCORSO REMOTO[/]    {escape(item.remote_path)}", "", "[b]Invio[/] apre la shell · [b]Spazio[/] avvia OpenCode · [b]i[/] mostra informazioni (dalla lista)."]
+        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]RELATIVE PATH[/]  {escape(item.relative_path)}", f"[dim]REMOTE PATH[/]    {escape(item.remote_path)}", "", "[b]Enter[/] opens a shell · [b]Space[/] starts OpenCode · [b]i[/] shows info (from the list)."]
         if self.inspection and self.inspection.context == item:
             inspection = self.inspection
-            lines.extend(["", f"Accessibile: {'sì' if inspection.accessible else 'no'}", f"Compose: {'sì' if inspection.compose_present else 'no'}", f"Git: {'sì' if inspection.git_present else 'no'}", f"Tecnologie: {', '.join(inspection.technologies) or 'nessuna'}"])
+            lines.extend(["", f"Accessible: {'yes' if inspection.accessible else 'no'}", f"Compose: {'yes' if inspection.compose_present else 'no'}", f"Git: {'yes' if inspection.git_present else 'no'}"])
         panel.update("\n".join(lines))
 
     def _show_error(self, error: Exception) -> None:
-        message = str(error) or "Operazione non riuscita."
+        message = str(error) or "Operation failed."
         if self.debug_enabled:
             self.log.exception(error)
-        self.push_screen(MessageScreen("Errore", message))
+        self.push_screen(MessageScreen("Error", message))
 
     @work(exclusive=True)
     async def _refresh(self) -> None:
@@ -190,7 +190,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self._render_domain_nav()
         self._schedule_render()
         self.query_one("#contexts", OptionList).focus()
-        self.query_one("#status", Static).update(f"{len(contexts)} contesti rilevati.")
+        self.query_one("#status", Static).update(f"Found {len(contexts)} directories.")
 
     @work(exclusive=True)
     async def _inspect(self, context: Context) -> None:
@@ -205,19 +205,19 @@ class WorkspaceApp(App[LaunchRequest | None]):
         """Apply shallow inspection results on Textual's UI thread."""
         self.inspection = inspection
         self._render_details()
-        self.query_one("#status", Static).update("Ispezione aggiornata.")
+        self.query_one("#status", Static).update("Info updated.")
 
     def action_refresh(self) -> None:
-        self.query_one("#status", Static).update("Discovery remota in corso…")
+        self.query_one("#status", Static).update("Discovering remote directories…")
         self._refresh()
 
     def action_inspect(self) -> None:
         if self.selected is not None:
-            self.query_one("#status", Static).update("Ispezione superficiale in corso…")
+            self.query_one("#status", Static).update("Checking directory info…")
             self._inspect(self.selected)
 
     def _change_domain(self, delta: int) -> None:
-        domains = ("Tutti", *self.config.allowed_domains)
+        domains = ("All", *self.config.allowed_domains)
         index = domains.index(self._active_domain)
         self._active_domain = domains[(index + delta) % len(domains)]
         self.inspection = None

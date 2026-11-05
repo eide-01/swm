@@ -15,20 +15,20 @@ def require_context(identifier: str, contexts: list[Context]) -> Context:
     for context in contexts:
         if context.identifier == identifier:
             return context
-    raise ContextNotFoundError(f"Contesto non trovato nella discovery corrente: {identifier}")
+    raise ContextNotFoundError(f"Context not found in the current discovery results: {identifier}")
 
 
 def open_shell(config: Config, context: Context) -> int:
     if not directory_accessible(config, context.remote_path):
-        raise SSHError(f"Directory remota non accessibile: {context.identifier}")
+        raise SSHError(f"Remote directory is not accessible: {context.identifier}")
     command = f"cd {shlex.quote(context.remote_path)} && exec \"${{SHELL:-/bin/bash}}\" -l"
     return run_ssh_interactive(config, command)
 
 
 def launch_opencode(config: Config, context: Context) -> int:
     if not directory_exists(config, context.remote_path):
-        raise ContextNotFoundError(f"Directory remota inesistente: {context.identifier}")
+        raise ContextNotFoundError(f"Remote directory does not exist: {context.identifier}")
     if not opencode_available(config):
-        raise OpenCodeUnavailableError("OpenCode non è disponibile sul server remoto.")
+        raise OpenCodeUnavailableError("OpenCode is not available on the remote server.")
     command = f"cd {shlex.quote(context.remote_path)} && exec \"${{SHELL:-/bin/bash}}\" -ic 'exec opencode'"
     return run_ssh_interactive(config, command)

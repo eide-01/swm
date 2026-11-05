@@ -19,14 +19,14 @@ def parse_identifier(identifier: str, allowed_domains: tuple[str, ...]) -> tuple
     if identifier == ".":
         return "", ""
     if not isinstance(identifier, str) or identifier.startswith("/") or identifier.count("/") > 1:
-        raise InvalidContextError("Il contesto deve essere ., <dominio> o <dominio>/<contesto>.")
+        raise InvalidContextError("The context must be ., <domain>, or <domain>/<context>.")
     parts = identifier.split("/")
     domain = parts[0]
     name = parts[1] if len(parts) == 2 else domain
     if not _valid_component(domain) or not _valid_component(name):
-        raise InvalidContextError("L'identificatore del contesto contiene componenti non validi.")
+        raise InvalidContextError("The context identifier contains invalid components.")
     if domain not in allowed_domains:
-        raise InvalidContextError(f"Dominio non consentito: {domain}.")
+        raise InvalidContextError(f"Domain is not allowed: {domain}.")
     return domain, name
 
 
@@ -56,5 +56,5 @@ class Context:
         try:
             remote.relative_to(root_path)
         except ValueError as error:  # defensive; components were already constrained
-            raise InvalidContextError("Il percorso del contesto esce dalla root remota.") from error
+            raise InvalidContextError("The context path escapes the remote root.") from error
         return cls(domain, name if domain else root_path.name or "/", identifier, str(remote))

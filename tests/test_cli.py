@@ -30,10 +30,11 @@ def test_inspect_only_reports_shallow_indicators(monkeypatch, tmp_path: Path) ->
     item = Context.from_identifier("projects/demo", "/srv/d11", ("projects",))
     monkeypatch.setattr("d11_workspace_manager.cli.discover_contexts", lambda _: [item])
     from d11_workspace_manager.inspection import ContextInspection
-    monkeypatch.setattr("d11_workspace_manager.cli.inspect_context", lambda *_: ContextInspection(item, True, True, True, ("package.json",)))
+    monkeypatch.setattr("d11_workspace_manager.cli.inspect_context", lambda *_: ContextInspection(item, True, True, True))
     result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "inspect", "projects/demo"])
     assert result.exit_code == 0
-    assert "compose: sì" in result.stdout and "git: sì" in result.stdout and "package.json" in result.stdout
+    assert "compose: yes" in result.stdout and "git: yes" in result.stdout
+    assert "package.json" not in result.stdout and "technologies" not in result.stdout
 
 
 def test_tui_runs_selected_command_after_app_exits(monkeypatch, tmp_path: Path) -> None:

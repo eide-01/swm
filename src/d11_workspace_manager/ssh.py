@@ -39,7 +39,7 @@ def _connection_options(timeout: int = DEFAULT_TIMEOUT, *, batch_mode: bool) -> 
 def ssh_destination(config: Config) -> str:
     """Build the OpenSSH destination from trusted validated configuration."""
     if any(char.isspace() or ord(char) < 32 for char in config.host + config.user) or "@" in config.host or "@" in config.user:
-        raise SSHError("Destinazione SSH non valida nella configurazione.")
+        raise SSHError("Invalid SSH destination in configuration.")
     return f"{config.user}@{config.host}"
 
 
@@ -49,10 +49,10 @@ def run_ssh(config: Config, remote_command: str, timeout: int = DEFAULT_TIMEOUT)
     try:
         result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise SSHError(f"Connessione SSH non riuscita: {error}") from error
+        raise SSHError(f"SSH connection failed: {error}") from error
     if result.returncode != 0:
-        detail = result.stderr.strip() or "errore SSH senza dettagli"
-        raise SSHError(f"Comando SSH non riuscito: {detail}")
+        detail = result.stderr.strip() or "SSH command failed without details"
+        raise SSHError(f"SSH command failed: {detail}")
     return result
 
 
@@ -62,7 +62,7 @@ def run_ssh_interactive(config: Config, remote_command: str) -> int:
         args = ["ssh", "-t", *_connection_options(batch_mode=False), ssh_destination(config), remote_command]
         return subprocess.run(args, check=False).returncode
     except OSError as error:
-        raise SSHError(f"Impossibile avviare SSH: {error}") from error
+        raise SSHError(f"Unable to start SSH: {error}") from error
 
 
 def check_reachable(config: Config) -> bool:

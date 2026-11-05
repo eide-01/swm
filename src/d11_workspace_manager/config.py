@@ -29,7 +29,7 @@ class Config:
 def _string(data: dict[str, Any], key: str, section: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip() or any(ord(char) < 32 for char in value):
-        raise ConfigurationError(f"Configurazione non valida: {section}.{key} è obbligatorio.")
+        raise ConfigurationError(f"Invalid configuration: {section}.{key} is required.")
     return value.strip()
 
 
@@ -39,32 +39,32 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
         with path.open("rb") as stream:
             raw = tomllib.load(stream)
     except FileNotFoundError as error:
-        raise ConfigurationError(f"File di configurazione non trovato: {path}") from error
+        raise ConfigurationError(f"Configuration file not found: {path}") from error
     except (OSError, tomllib.TOMLDecodeError) as error:
-        raise ConfigurationError(f"Impossibile leggere la configurazione: {error}") from error
+        raise ConfigurationError(f"Unable to read configuration: {error}") from error
     server = raw.get("server")
     domains = raw.get("domains")
     discovery = raw.get("discovery", {})
     if not isinstance(server, dict) or not isinstance(domains, dict) or not isinstance(discovery, dict):
-        raise ConfigurationError("Configurazione non valida: sezioni server, domains e discovery richieste.")
+        raise ConfigurationError("Invalid configuration: server, domains, and discovery sections are required.")
     host, user, root = _string(server, "host", "server"), _string(server, "user", "server"), _string(server, "root", "server")
     if not PurePosixPath(root).is_absolute():
-        raise ConfigurationError("Configurazione non valida: server.root deve essere assoluto.")
+        raise ConfigurationError("Invalid configuration: server.root must be an absolute path.")
     allowed = domains.get("allowed")
     if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed):
-        raise ConfigurationError("Configurazione non valida: domains.allowed non può essere vuoto.")
+        raise ConfigurationError("Invalid configuration: domains.allowed cannot be empty.")
     allowed_domains = tuple(item.strip() for item in allowed)
     if len(set(allowed_domains)) != len(allowed_domains) or any(not item or "/" in item or "\\" in item or item in {".", ".."} for item in allowed_domains):
-        raise ConfigurationError("Configurazione non valida: domini consentiti non validi.")
+        raise ConfigurationError("Invalid configuration: allowed domains are invalid.")
     excluded_raw = discovery.get("exclude", [])
     if not isinstance(excluded_raw, list) or not all(isinstance(item, str) for item in excluded_raw):
-        raise ConfigurationError("Configurazione non valida: discovery.exclude deve essere una lista.")
+        raise ConfigurationError("Invalid configuration: discovery.exclude must be a list.")
     try:
         for item in excluded_raw:
             domain, name = parse_identifier(item, allowed_domains)
             if not domain or item == domain:
-                raise InvalidContextError("Le esclusioni devono avere la forma <dominio>/<contesto>.")
+                raise InvalidContextError("Exclusions must use the form <domain>/<context>.")
         excluded = frozenset(excluded_raw)
     except InvalidContextError as error:
-        raise ConfigurationError(f"Configurazione non valida: discovery.exclude: {error}") from error
+        raise ConfigurationError(f"Invalid configuration: discovery.exclude: {error}") from error
     return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded)

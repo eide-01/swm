@@ -12,7 +12,7 @@ def test_inspection_reports_only_known_markers(monkeypatch) -> None:
 
     def fake_run_ssh(_: Config, command: str) -> subprocess.CompletedProcess[str]:
         seen["command"] = command
-        return subprocess.CompletedProcess([], 0, "compose.yaml\n.git\npackage.json\n", "")
+        return subprocess.CompletedProcess([], 0, "compose.yaml\n.git\n", "")
 
     monkeypatch.setattr("d11_workspace_manager.inspection.run_ssh", fake_run_ssh)
     monkeypatch.setattr("d11_workspace_manager.inspection.directory_accessible", lambda *_: True)
@@ -20,5 +20,5 @@ def test_inspection_reports_only_known_markers(monkeypatch) -> None:
     assert result.accessible is True
     assert result.compose_present is True
     assert result.git_present is True
-    assert result.technologies == ("package.json",)
+    assert "package.json" not in seen["command"]
     assert "; if test -e " in seen["command"]

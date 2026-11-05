@@ -33,5 +33,5 @@ def discover_contexts(config: Config) -> list[Context]:
     try:
         result = run_ssh(config, command)
     except SSHError as error:
-        raise DiscoveryError(f"Discovery remota non riuscita: {error}") from error
+        raise DiscoveryError(f"Remote discovery failed: {error}") from error
     return parse_discovery_output(result.stdout, config)

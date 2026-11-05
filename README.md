@@ -1,59 +1,51 @@
 # D11 Workspace Manager
 
-A minimal Python CLI and terminal UI for selecting a remote D11 context, opening an SSH login shell, or starting OpenCode on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
+A minimal Python CLI and terminal UI for selecting remote directories, opening an SSH login shell, or starting OpenCode on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
 
-## Paths
+## Remote layout
 
-- Repository: `~/d11/d11-workspace-manager`
+- Repository: `~/Desktop/d11-workspace-manager`
 - Local configuration: `~/.config/d11-workspace-manager/config.toml`
-- Expected pipx launcher: `~/.local/bin/d11`
 - Remote root: `/srv`
 
-The selectable directories are `/srv`, the configured domains `/srv/infra`, `/srv/projects`, `/srv/lab`, and their direct child directories. Discovery is limited to depth 2, never scans inside a context directory, and has no persistent cache.
+The selectable directories are `/srv`, the configured domains `/srv/infra`, `/srv/projects`, `/srv/lab`, and their direct child directories. Discovery is limited to depth 2, never scans inside a selected directory, and has no persistent cache.
 
 ## Requirements
 
-Python 3.10 or later, an OpenSSH client configured for the server, and `pipx` for the operational installation are required. OpenCode must be installed on the server and available in the remote interactive shell. Runtime dependencies are [Typer](https://typer.tiangolo.com/) and [Textual](https://textual.textualize.io/); `pytest` is used for tests. Python 3.10 also installs `tomli` automatically.
+The local machine needs Ubuntu 26.04 amd64, Python 3.14, an OpenSSH client, and the `.deb` package. OpenCode must be installed on the remote server and available in its interactive shell. The package includes the application's Python dependencies in an isolated virtual environment under `/opt/d11-workspace-manager`.
 
-Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`. Every D11 connection uses OpenSSH; terminal and OpenCode sessions send an encrypted keepalive every 30 seconds and end after three unanswered probes (about 90 seconds), preventing silent disconnects on idle networks.
+Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`. SSH sessions use encrypted keepalives every 30 seconds and end after three unanswered probes (about 90 seconds).
 
-## Installation and configuration
+## Install the Ubuntu package
 
-Local development setup:
+GitHub Actions builds an Ubuntu 26.04 amd64 `.deb` on every push to `main` (including merges) and runs the test suite before packaging. The package is available as the `d11-workspace-manager-deb` artifact on the successful workflow run. It is not published to an APT repository.
+
+Download the artifact, then install it:
 
 ```bash
-mkdir -p ~/d11
-cd ~/d11
-git clone git@github.com:michelediss/d11-workspace-manager.git
-cd d11-workspace-manager
+sudo apt install ./d11-workspace-manager_0.1.1_amd64.deb
+d11 --help
+```
+
+To remove the package later, run `sudo apt remove d11-workspace-manager`. Your personal configuration is not removed and remains at `~/.config/d11-workspace-manager/config.toml`.
+
+## Local development
+
+```bash
+cd ~/Desktop/d11-workspace-manager
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
 pytest
 ```
 
-Editable operational installation:
+## Configuration
 
-```bash
-cd ~/d11/d11-workspace-manager
-pipx install --editable .
-```
-
-If it is already installed, use `pipx reinstall d11-workspace-manager` (or the equivalent available pipx command), without creating a launcher manually. Verify the installation with:
-
-```bash
-pipx list
-command -v d11
-d11 --help
-```
-
-`command -v d11` should resolve to `~/.local/bin/d11`. If that directory is not in `PATH`, run `pipx ensurepath` and open a new shell, or update your shell configuration deliberately.
-
-Create the local configuration only when it does not already exist:
+Create the per-user configuration if it does not already exist:
 
 ```bash
 mkdir -p ~/.config/d11-workspace-manager
-cp ~/d11/d11-workspace-manager/config.example.toml ~/.config/d11-workspace-manager/config.toml
+cp config.example.toml ~/.config/d11-workspace-manager/config.toml
 chmod 600 ~/.config/d11-workspace-manager/config.toml
 ```
 
@@ -69,10 +61,10 @@ root = "/srv"
 allowed = ["infra", "projects", "lab"]
 
 [discovery]
-exclude = [] # domain/context identifiers
+exclude = [] # domain/directory identifiers
 ```
 
-If you already have a local configuration, update its `server.root` and `domains.allowed` values as above, and rename any `infrastructure/...` exclusions to `infra/...` where appropriate. The example file does not overwrite your existing configuration.
+If you already have a configuration, set `server.root` to `/srv` and `domains.allowed` to `infra`, `projects`, and `lab`. Rename any `infrastructure/...` exclusions to `infra/...` as needed. The example file never overwrites your existing configuration.
 
 Use `--config` to select another configuration file, for example:
 
@@ -96,17 +88,19 @@ d11 tui
 d11 --debug list
 ```
 
-`list` and `refresh` always perform a new scan. `list --json` produces a domain/path-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering; the root has an empty domain and relative path `.`. `open` without an identifier uses numbered prompts for domain, context, and action.
+`list` and `refresh` always perform a new scan. `list --json` returns a domain/path-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering. The root has an empty domain and relative path `.`. `open` without an identifier uses numbered prompts.
 
-`inspect` performs first-level checks only: accessibility, Compose files, `.git`, `package.json`, and `pyproject.toml`. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
+`inspect` reports only whether the directory is accessible and whether it contains Compose files or a `.git` directory. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
 
-`d11 tui` starts the Textual terminal user interface. As soon as discovery completes, focus is on the context list: use the up/down arrows to select a workspace, `Enter` to open its remote shell, or `Space` to start OpenCode immediately. Press `Tab` to switch between the list and the text search. With the list focused, press `i` to inspect the selected directory, `r` to refresh, or `q` to quit; in the search field these letters are ordinary text. The domain filter is a navbar: use the left/right arrows at any time to cycle through `Tutti` and the configured domains. Shell and OpenCode handoffs close the TUI immediately, then the selected SSH session takes over the current terminal. When that session ends, the terminal returns to its normal shell and the TUI does not reopen.
+## Terminal UI
 
-## Security and MVP limits
+When discovery completes, focus is on the directory list. Use the up/down arrows to select an entry, `Enter` to open its remote shell, or `Space` to start OpenCode. Press `Tab` to switch between the list and text search. With the list focused, press `i` to show directory info, `r` to refresh, or `q` to quit; in the search field, these letters are ordinary text. Use the left/right arrows to cycle through `All` and the configured domains. Shell and OpenCode handoffs close the TUI before SSH takes over the terminal.
 
-Accepted identifiers are `.` (the configured root), `domain`, and `domain/context`. Absolute paths, empty components, embedded `.` or `..`, path traversal, extra separators, and control characters are rejected centrally. Only currently discovered directories are selectable. OpenSSH receives argument lists without `shell=True`; paths included in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
+## Security and scope
 
-Terminal windows, Docker, deployment, backups, registries/caching, daemons, remote project Git management, and any server-side modifications remain out of scope. The Textual UI reuses the `config`, `contexts`, `discovery`, `inspection`, `ssh`, and `launcher` core modules.
+Accepted identifiers are `.`, `domain`, and `domain/directory`. Absolute paths, empty components, embedded `.` or `..`, path traversal, extra separators, and control characters are rejected. Only currently discovered directories can be selected. OpenSSH receives argument lists without `shell=True`; paths in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
+
+Terminal windows, Docker, deployment, backups, registries, caching, daemons, remote project Git management, and server-side modifications are out of scope.
 
 ## Tests
 
@@ -114,12 +108,8 @@ Terminal windows, Docker, deployment, backups, registries/caching, daemons, remo
 pytest
 ```
 
-Unit tests mock OpenSSH and do not require a real server. Textual rendering and interaction are also covered without connecting to SSH. GitHub Actions runs the test suite and builds an Ubuntu package on pushes to `main`.
+Unit tests mock OpenSSH and do not require a real server. Textual rendering and interaction are also tested without connecting to SSH.
 
-## Ubuntu package
+## Repository
 
-GitHub Actions builds an Ubuntu 26.04 amd64 `.deb` on every push to `main` (including merges) and runs the test suite before packaging. The package includes the application and its Python dependencies in an isolated virtual environment under `/opt/d11-workspace-manager`; it depends on the system Python 3.14 and OpenSSH client. Download the `d11-workspace-manager-deb` artifact from the successful workflow run, then install it with `sudo apt install ./d11-workspace-manager_*.deb`. The package is not published to an APT repository. Your per-user configuration remains at `~/.config/d11-workspace-manager/config.toml`.
-
-## GitHub
-
-The repository remote is `git@github.com:michelediss/d11-workspace-manager.git` on the `master` branch. Pushes are never performed automatically.
+The repository is `git@github.com:michelediss/d11-workspace-manager.git`. The active development branch is `develop`; changes are merged into `main` for the Ubuntu package workflow.
