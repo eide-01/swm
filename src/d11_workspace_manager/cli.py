@@ -15,6 +15,7 @@ from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
 from .launcher import launch_opencode, open_shell, require_context
 from .inspection import inspect_context
+from .multiplexer import Layout
 
 app = typer.Typer(add_completion=False, help="Minimal SSH selector for remote D11 workspaces.")
 
@@ -86,8 +87,13 @@ def _select_context(config: Config) -> Context | None:
 
 
 @app.command("open")
-def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>")) -> None:
-    """Open a remote login shell; without an identifier, show numbered prompts."""
+def open_context(
+    ctx: typer.Context,
+    identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>"),
+    terminals: int = typer.Option(1, "--terminals", "-n", min=1, max=3, help="Minimum number of remote terminals."),
+    layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
+) -> None:
+    """Open or resume a persistent remote shell workspace."""
     config = _config(ctx)
     if identifier is None:
         context = _select_context(config)
@@ -96,20 +102,25 @@ def open_context(ctx: typer.Context, identifier: str | None = typer.Argument(Non
             action = typer.prompt("1. Shell  2. OpenCode")
         except (typer.Abort, EOFError):
             typer.echo("Selection cancelled.", err=True); return
-        if action == "1": open_shell(config, context)
-        elif action == "2": launch_opencode(config, context)
+        if action == "1": open_shell(config, context, terminals=terminals, layout=layout)
+        elif action == "2": launch_opencode(config, context, terminals=terminals, layout=layout)
         else: typer.echo("Invalid selection.", err=True)
         return
     parse_identifier(identifier, config.allowed_domains)
-    open_shell(config, require_context(identifier, _contexts(config)))
+    open_shell(config, require_context(identifier, _contexts(config)), terminals=terminals, layout=layout)
 
 
 @app.command("opencode")
-def opencode(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>")) -> None:
-    """Start OpenCode on the remote server in the selected directory."""
+def opencode(
+    ctx: typer.Context,
+    identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
+    terminals: int = typer.Option(1, "--terminals", "-n", min=1, max=3, help="Minimum number of terminals; additional terminals are shells."),
+    layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
+) -> None:
+    """Start or resume OpenCode in persistent remote tmux."""
     config = _config(ctx)
     parse_identifier(identifier, config.allowed_domains)
-    launch_opencode(config, require_context(identifier, _contexts(config)))
+    launch_opencode(config, require_context(identifier, _contexts(config)), terminals=terminals, layout=layout)
 
 
 @app.command("inspect")

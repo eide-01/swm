@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from textual import work
 from textual.app import App, ComposeResult
@@ -81,6 +82,8 @@ class WorkspaceApp(App[LaunchRequest | None]):
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("space", "launch_opencode", "OpenCode", priority=True),
+        Binding("2", "open_multiple(2)", "2 shells"),
+        Binding("3", "open_multiple(3)", "3 shells"),
         Binding("r", "refresh", "Refresh"),
         Binding("i", "inspect", "Info"),
         Binding("q", "quit", "Quit"),
@@ -101,7 +104,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
         with Horizontal(id="main"):
             with Vertical(id="sidebar"):
                 yield Static("REMOTE DIRECTORIES", id="sidebar-title")
-                yield Static("Tab list/search · ↑↓ select\nEnter shell · Space OpenCode", id="sidebar-hint")
+                yield Static("Tab list/search · ↑↓ select\nEnter shell · Space OpenCode\n2 / 3 split shells", id="sidebar-hint")
                 yield OptionList(id="contexts")
                 yield Input(placeholder="Search name or domain", id="filter")
                 yield Static("", id="domain-nav")
@@ -162,7 +165,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
             panel.update("[b]No directory selected.[/]\n\nUse search or choose a domain to find a remote workspace.")
             return
         item = self.selected
-        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]RELATIVE PATH[/]  {escape(item.relative_path)}", f"[dim]REMOTE PATH[/]    {escape(item.remote_path)}", "", "[b]Enter[/] opens a shell · [b]Space[/] starts OpenCode · [b]i[/] shows info (from the list)."]
+        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]RELATIVE PATH[/]  {escape(item.relative_path)}", f"[dim]REMOTE PATH[/]    {escape(item.remote_path)}", "", "[b]Enter[/] resumes shell · [b]Space[/] resumes OpenCode · [b]2/3[/] split shells · [b]i[/] info."]
         if self.inspection and self.inspection.context == item:
             inspection = self.inspection
             lines.extend(["", f"Accessible: {'yes' if inspection.accessible else 'no'}", f"Compose: {'yes' if inspection.compose_present else 'no'}", f"Git: {'yes' if inspection.git_present else 'no'}"])
@@ -237,6 +240,10 @@ class WorkspaceApp(App[LaunchRequest | None]):
     def action_open_shell(self) -> None:
         if self.selected is not None:
             self._handoff(self.selected, open_shell)
+
+    def action_open_multiple(self, terminals: int) -> None:
+        if self.selected is not None and not isinstance(self.focused, Input):
+            self._handoff(self.selected, partial(open_shell, terminals=terminals))
 
     def action_launch_opencode(self) -> None:
         if self.selected is not None:

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "d11-workspace-manager"
-version = "0.1.1"
-description = "Minimal SSH workspace selector for remote D11 directories"
+version = "0.2.0"
+description = "Persistent SSH workspace launcher for remote D11 directories"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["typer>=0.9", "textual>=0.50", "tomli>=2.0; python_version < '3.11'"]

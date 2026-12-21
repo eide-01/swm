@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - develop
+      - main
   workflow_dispatch:
 
 permissions:
@@ -19,7 +23,7 @@ jobs:
       - name: Install system packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes dpkg-dev python3-venv
+          sudo apt-get install --yes dpkg-dev python3-venv tmux
 
       - name: Run tests
         run: |
@@ -29,6 +33,7 @@ jobs:
           /tmp/d11-test-venv/bin/python -m pytest
 
       - name: Build isolated-venv deb
+        if: github.event_name != 'pull_request'
         id: package
         shell: bash
         run: |
@@ -74,6 +79,7 @@ jobs:
           echo "package=${PACKAGE}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload deb artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: d11-workspace-manager-deb

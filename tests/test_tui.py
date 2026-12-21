@@ -110,3 +110,28 @@ def test_tui_domain_nav_and_launch_keys_work_from_any_focus(monkeypatch) -> None
             assert seen == [(demo, open_shell), (demo, launch_opencode)]
 
     asyncio.run(scenario())
+
+
+def test_multiple_terminal_shortcuts_from_list(monkeypatch):
+    from functools import partial
+    config = Config("d11", "miche", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        seen = []
+        monkeypatch.setattr(app, "_handoff", lambda selected, op: seen.append((selected, op)))
+        async with app.run_test() as pilot:
+            app._apply_refresh([item])
+            await pilot.press("2", "3")
+            assert len(seen) == 2
+            for (selected, operation), count in zip(seen, (2, 3)):
+                assert selected == item
+                assert isinstance(operation, partial)
+                assert operation.func == open_shell
+                assert operation.keywords == {"terminals": count}
+            await pilot.press("tab", "2", "3")
+            assert app.query_one("#filter").value == "23"
+            assert len(seen) == 2
+    asyncio.run(scenario())

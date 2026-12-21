@@ -61,9 +61,28 @@ def test_cli_launches_each_discovered_level(monkeypatch, tmp_path: Path, identif
     item = Context.from_identifier(identifier, "/srv", ("projects",))
     seen = []
     monkeypatch.setattr("d11_workspace_manager.cli.discover_contexts", lambda _: [item])
-    monkeypatch.setattr(f"d11_workspace_manager.cli.{operation}", lambda _config, context: seen.append(context))
+    monkeypatch.setattr(f"d11_workspace_manager.cli.{operation}", lambda _config, context, **options: seen.append(context))
     config_path = write_config(tmp_path / "c.toml")
     config_path.write_text(config_path.read_text().replace('/srv/d11', '/srv'))
     result = CliRunner().invoke(app, ["--config", str(config_path), command, identifier])
     assert result.exit_code == 0
     assert seen == [item]
+
+
+@pytest.mark.parametrize("command", ["open", "opencode"])
+def test_cli_multiple_terminals(monkeypatch, tmp_path, command):
+    from d11_workspace_manager.multiplexer import Layout
+    item = Context.from_identifier("projects/demo", "/srv/d11", ("projects",))
+    seen = []
+    monkeypatch.setattr("d11_workspace_manager.cli.discover_contexts", lambda _: [item])
+    operation = "open_shell" if command == "open" else "launch_opencode"
+    monkeypatch.setattr(f"d11_workspace_manager.cli.{operation}", lambda _, context, **options: seen.append((context, options)))
+    args = ["--config", str(write_config(tmp_path / "c.toml")), command, "projects/demo", "-n", "3", "--layout", "windows"]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert seen == [(item, {"terminals": 3, "layout": Layout.WINDOWS})]
+
+
+def test_cli_rejects_out_of_range_terminal_count(tmp_path):
+    result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "open", "projects/demo", "-n", "0"])
+    assert result.exit_code == 2
