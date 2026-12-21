@@ -81,7 +81,7 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
                 await pilot.pause()
                 domains = app.query_one("#domain-nav")
                 title = app.query_one("#directory-title")
-                sessions = app.query_one("#session-options")
+                sessions = app.query_one(SessionList)
                 details = app.query_one("#details")
                 assert domains.content_region.x == title.content_region.x
                 assert details.region.y >= sessions.region.bottom + 1
@@ -91,11 +91,20 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
                     assert details.region.x == sessions.region.x
                     assert details.region.right == sessions.region.right
                     assert details.styles.border.left[0] == sessions.styles.border.left[0]
-                    assert details.content_region.x - details.region.x == 2
-                    assert details.content_region.y - details.region.y == 2
+                    assert details.content_region.x - details.region.x == 1
+                    assert details.content_region.y == details.region.y
+                    info_heading = app.query_one("#details-kicker")
+                    session_heading = app.query_one("#session-status")
+                    assert info_heading.region.width == details.content_region.width
+                    assert session_heading.region.width == sessions.content_region.width
+                    assert info_heading.styles.background == session_heading.styles.background
+                    assert info_heading.styles.color == session_heading.styles.color
+                    assert info_heading.content_region.x == session_heading.content_region.x
                     assert app.query_one("#details-text").region.bottom <= details.content_region.bottom
                 else:
                     assert sessions.region.y > app.query_one("#contexts").region.bottom
+                    assert app.query_one("#details-kicker").region.width == details.content_region.width
+                    assert app.query_one("#session-status").region.width == sessions.content_region.width
                 assert app.query_one("#contexts").region.height >= 3
                 assert app.query_one("#status").region.bottom <= size[1] - 1
 
@@ -184,6 +193,120 @@ def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
+def test_directory_controls_share_left_column_and_reflow(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
+            await pilot.pause()
+            directory = app.query_one("#directory-panel")
+            toolbar = app.query_one("#toolbar")
+            sessions = app.query_one("#session-options")
+            assert toolbar.parent is directory
+            assert app.query_one("#domain-nav").parent is directory
+            assert toolbar.region.right <= directory.region.right
+            assert sessions.region.x > toolbar.region.right
+            assert sessions.region.y < app.query_one("#contexts").region.y
+            assert app.query_one("#filter").region.right <= app.query_one("#terminals").region.x
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            assert app.query_one("#session-options").region.y > directory.region.bottom
+            assert app.query_one("#contexts").region.height >= 3
+            assert app.query_one("#terminals").region.right <= directory.region.right
+
+    asyncio.run(scenario())
+
+
+def test_sidebar_content_padding_and_alignment(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, True)])
+            monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, False)))
+            app.action_inspect()
+            for size in ((120, 35), (80, 24), (180, 50)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                status = app.query_one("#session-status")
+                options = app.query_one("#session-options")
+                info_header = app.query_one("#details-kicker")
+                info_text = app.query_one("#details-text")
+                session_box = app.query_one(SessionList)
+                details_box = app.query_one("#details")
+                assert status.region.y == session_box.region.y
+                assert info_header.region.y == details_box.region.y
+                assert options.region.x == session_box.content_region.x
+                assert options.region.width == session_box.content_region.width
+                assert options.region.bottom == session_box.content_region.bottom
+                assert options.styles.background == session_box.styles.background
+                options.focus()
+                await pilot.pause()
+                first_strip = options.render_line(0)
+                first_line = first_strip.text
+                leading = len(first_line) - len(first_line.lstrip(" "))
+                assert options.content_region.x + leading == info_text.content_region.x
+                backgrounds = {segment.style.bgcolor for segment in first_strip if segment.text and segment.style}
+                assert len(backgrounds) == 1 and None not in backgrounds
+                assert first_strip.cell_length == options.region.width
+                assert options.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
+                assert info_text.content_region.y - info_header.region.bottom == (0 if size[0] < 100 else 1)
+                assert options.region.height >= 1
+
+    asyncio.run(scenario())
+
+
+def test_session_background_is_uniform_when_focused(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, True)])
+            for size in ((120, 35), (80, 24), (180, 50)):
+                await pilot.resize_terminal(*size)
+                for focus in ("#contexts", "#session-options"):
+                    app.query_one(focus).focus()
+                    await pilot.pause()
+                    box = app.query_one(SessionList)
+                    header = app.query_one("#session-status")
+                    options = app.query_one("#session-options")
+                    strips = app.screen._compositor.render_strips()
+                    x = box.content_region.x + box.content_region.width // 2
+                    def background(y: int):
+                        cell = strips[y].crop(x, x + 1)
+                        return next(segment.style.bgcolor for segment in cell if segment.text and segment.style)
+                    blank_row = background(options.region.bottom - 1)
+                    assert blank_row is not None
+                    assert background(box.region.bottom - 1) == blank_row
+                    if options.region.y > header.region.bottom:
+                        assert background(header.region.bottom) == blank_row
+                    assert options.region.bottom == box.content_region.bottom
+
+    asyncio.run(scenario())
+
+
 def test_sidebar_adapts_and_details_scroll_on_small_terminal(monkeypatch) -> None:
     from swm.sessions import SessionInfo, SessionMode
     from swm.tui_sessions import SessionList
@@ -206,16 +329,62 @@ def test_sidebar_adapts_and_details_scroll_on_small_terminal(monkeypatch) -> Non
             sessions = app.query_one("#session-options")
             details = app.query_one("#details")
             assert sessions.region.y >= app.query_one("#contexts").region.bottom
-            assert sessions.region.height >= 3
-            assert details.region.y > sessions.region.bottom
+            assert sessions.region.height >= 1
+            assert details.region.y > app.query_one(SessionList).region.bottom
             assert details.region.bottom <= app.query_one("#lists").region.bottom
-            details.focus()
+            scroll = app.query_one("#details-scroll")
+            scroll.focus()
             await pilot.press("end")
             await pilot.pause()
-            assert details.scroll_y > 0
+            assert scroll.scroll_y > 0
             await pilot.resize_terminal(120, 35)
             await pilot.pause()
             assert app.query_one("#sidebar").region.x > app.query_one("#contexts").region.right
+
+    asyncio.run(scenario())
+
+
+def test_directory_info_counts_sessions_and_tracks_availability(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    first = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    second = Context.from_identifier("projects/other", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([first, second])
+            await pilot.pause()
+            app._apply_inspection(ContextInspection(first, True, False, True))
+            view = app.query_one(SessionList)
+            view.set_sessions([
+                SessionInfo(first.identifier, SessionMode.SHELL, True),
+                SessionInfo(first.identifier, SessionMode.PI, False),
+                SessionInfo(second.identifier, SessionMode.SHELL, False),
+            ])
+            await pilot.pause()
+            text = str(app.query_one("#details-text").render())
+            assert "demo" in text and "/srv/projects/demo" in text
+            assert "Relative:" not in text and "Remote:" not in text
+            assert "Active sessions: 2" in text
+            assert "Accessible: yes" in text and "Compose: no" in text and "Git: yes" in text
+            assert "3 sessions" in str(app.query_one("#session-status").render())
+            app.query_one("#contexts").highlighted = 1
+            await pilot.pause()
+            text = str(app.query_one("#details-text").render())
+            assert "Active sessions: 1" in text and "Accessible: unknown" in text
+            view.set_error("offline")
+            await pilot.pause()
+            assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())
+            view.set_sessions([])
+            await pilot.pause()
+            assert "Active sessions: 0" in str(app.query_one("#details-text").render())
+            view.set_loading()
+            await pilot.pause()
+            assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())
 
     asyncio.run(scenario())
 

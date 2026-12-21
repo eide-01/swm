@@ -51,19 +51,26 @@ def test_empty_loading_error_and_keyboard_selection() -> None:
             assert "Loading" in str(status.render())
             view.set_sessions([])
             assert options.option_count == 0
-            assert "No sessions" in str(status.render())
+            assert "0 sessions" in str(status.render())
+            assert view.count_for("lab/two") == 0
             items = [SessionInfo("outside/discovery", SessionMode.SHELL, False),
                      SessionInfo("lab/two", SessionMode.OPENCODE, True)]
+            view.set_sessions(items[:1])
+            assert str(status.render()) == "1 session"
             view.set_sessions(items)
+            assert str(status.render()) == "2 sessions"
+            assert view.count_for("lab/two") == 1
             options.focus()
             await pilot.press("down", "enter")
             assert app.selected == [items[1]]
             view.set_error("[bold]network[/bold]")
+            assert view.count_for("lab/two") is None
             assert options.option_count == 0
             assert "[bold]network[/bold]" in str(status.render())
             await pilot.press("enter")
             assert app.selected == [items[1]]
             view.set_loading()
+            assert view.count_for("lab/two") is None
             assert "Loading" in str(status.render())
             assert options.option_count == 0
     asyncio.run(scenario())

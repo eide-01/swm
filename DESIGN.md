@@ -6,7 +6,7 @@ An operational workspace, not a dashboard: navigation and active work occupy the
 
 ## Layout
 
-A compact top row holds search and the pane count. Domain filters follow. In wide terminals, the directory list leads on the left; a right sidebar contains managed sessions and, on request, a padded scrollable inspection panel. Under 100 columns the areas stack vertically. Both lists remain independently navigable. A status line and keyboard footer provide feedback.
+In wide terminals, the left column groups search, pane count, domain filters, and the directory list. A right sidebar starts alongside those controls and contains managed sessions and, on request, a padded scrollable inspection panel. Under 100 columns the areas stack vertically. Both lists remain independently navigable. A status line and keyboard footer provide feedback.
 
 ## Interaction
 

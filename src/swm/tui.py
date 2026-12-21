@@ -97,18 +97,22 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #lists.narrow #sidebar.info-open { height: 9; }
     #directory-title { color: #70d6c4; text-style: bold; height: 1; padding-left: 1; }
     #contexts { height: 1fr; background: #101923; border: tall #26384b; }
-    #contexts:focus, #session-options:focus { border: tall #70d6c4; }
-    SessionList { height: 1fr; min-height: 4; }
+    #contexts:focus { border: tall #70d6c4; }
+    SessionList { height: 1fr; min-height: 4; border: tall #26384b; border-top: none; background: #101923; }
+    SessionList:focus-within { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
     #lists.narrow SessionList.empty { height: 3; }
-    #session-status { padding-left: 1; }
-    #session-options { background: #101923; border: tall #26384b; }
+    SessionList #session-status, #details-kicker { height: 1; width: 1fr; padding: 0 1; color: #0c1219; background: #70d6c4; text-style: bold; }
+    #session-options { background: #101923; border: none; padding: 0; margin-top: 1; }
+    /* Textual adds a focus tint by default; keep the whole box background uniform. */
+    #session-options:focus { background-tint: transparent; }
+    #lists.narrow #session-options { margin-top: 0; }
     OptionList > .option-list--option { padding: 0 1; }
     OptionList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; text-style: bold; }
-    #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 1 1; border: tall #26384b; background: #172635; overflow-y: auto; }
-    #lists.narrow #details { padding: 0 1; }
+    #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 0; border: tall #26384b; border-top: none; background: #172635; }
     #details.visible { display: block; }
-    #details-kicker { color: #70d6c4; text-style: bold; }
-    #details-text { color: #dce5ef; height: auto; }
+    #details-scroll { height: 1fr; overflow-y: auto; }
+    #details-text { color: #dce5ef; height: auto; padding: 1 1; }
+    #lists.narrow #details-text { padding: 0 1; }
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
@@ -142,20 +146,21 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
         with Vertical(id="main"):
-            with Horizontal(id="toolbar"):
-                yield Input(placeholder="Search directories", id="filter")
-                yield Label("Panes", id="terminal-label")
-                yield Input(value=str(self.config.default_panes), id="terminals")
-            yield Static("", id="domain-nav")
             with Horizontal(id="lists"):
                 with Vertical(id="directory-panel"):
+                    with Horizontal(id="toolbar"):
+                        yield Input(placeholder="Search directories", id="filter")
+                        yield Label("Panes", id="terminal-label")
+                        yield Input(value=str(self.config.default_panes), id="terminals")
+                    yield Static("", id="domain-nav")
                     yield Static(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}", id="directory-title")
                     yield OptionList(id="contexts")
                 with Vertical(id="sidebar"):
                     yield SessionList()
-                    with VerticalScroll(id="details"):
+                    with Vertical(id="details"):
                         yield Static("DIRECTORY INFO", id="details-kicker")
-                        yield Static("", id="details-text")
+                        with VerticalScroll(id="details-scroll"):
+                            yield Static("", id="details-text")
             yield Static("", id="status", markup=False)
         yield Footer()
 
@@ -232,11 +237,17 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             panel.update("[b]No directory selected.[/]\n\nUse search or choose a domain to find a remote workspace.")
             return
         item = self.selected
-        lines = [f"[b]{escape(item.name)}[/b]  {escape(item.domain)}", f"Relative: {escape(item.relative_path)}", f"Remote: {escape(item.remote_path)}"]
-        if self.inspection and self.inspection.context == item:
-            inspection = self.inspection
-            lines.extend(["", f"Accessible: {'yes' if inspection.accessible else 'no'}", f"Compose: {'yes' if inspection.compose_present else 'no'}", f"Git: {'yes' if inspection.git_present else 'no'}"])
+        count = self.query_one(SessionList).count_for(item.identifier)
+        session_count = str(count) if count is not None else "unavailable"
+        inspection = self.inspection if self.inspection and self.inspection.context == item else None
+        def state(value: bool | None) -> str:
+            return "unknown" if value is None else "yes" if value else "no"
+        lines = [f"[b]{escape(item.name)}[/b]", escape(item.remote_path), "", f"Active sessions: {session_count}", "", f"Accessible: {state(inspection.accessible if inspection else None)}", f"Compose: {state(inspection.compose_present if inspection else None)}", f"Git: {state(inspection.git_present if inspection else None)}"]
         panel.update("\n".join(lines))
+
+    def on_session_list_changed(self, _: SessionList.Changed) -> None:
+        if self._ui_ready:
+            self._render_details()
 
     def _show_error(self, error: Exception) -> None:
         message = str(error) or "Operation failed."

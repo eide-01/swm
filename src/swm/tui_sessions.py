@@ -20,6 +20,9 @@ class SessionList(Vertical):
     SessionList #session-options { height: 1fr; }
     """
 
+    class Changed(Message):
+        """The session data or its availability changed."""
+
     class Selected(Message):
         """A session was activated, without initiating an SSH connection."""
 
@@ -30,21 +33,31 @@ class SessionList(Vertical):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._sessions: list[SessionInfo] = []
+        self._available = False
 
     def compose(self) -> ComposeResult:
         yield Static("Loading sessions…", id="session-status", markup=False)
         yield OptionList(id="session-options")
 
+    def count_for(self, identifier: str) -> int | None:
+        """Count existing sessions for a directory, or None if data is unavailable."""
+        if not self._available:
+            return None
+        return sum(session.identifier == identifier for session in self._sessions)
+
     def set_loading(self) -> None:
         """Clear stale selections while the caller refreshes asynchronously."""
         self._sessions = []
+        self._available = False
         self.remove_class("empty")
         self.query_one(OptionList).clear_options()
         self.query_one("#session-status", Static).update("Loading sessions…")
+        self.post_message(self.Changed())
 
     def set_sessions(self, sessions: list[SessionInfo]) -> None:
         """Display results exactly as supplied, including undiscovered sessions."""
         self._sessions = list(sessions)
+        self._available = True
         self.set_class(not self._sessions, "empty")
         options = self.query_one(OptionList)
         options.clear_options()
@@ -56,16 +69,18 @@ class SessionList(Vertical):
         )
         if self._sessions:
             options.highlighted = 0
-        self.query_one("#session-status", Static).update(
-            f"{len(self._sessions)} sessions" if self._sessions else "No sessions found."
-        )
+        count = len(self._sessions)
+        self.query_one("#session-status", Static).update(f"{count} {'session' if count == 1 else 'sessions'}")
+        self.post_message(self.Changed())
 
     def set_error(self, error: str) -> None:
         """Display an error literally and invalidate any old selection."""
         self._sessions = []
+        self._available = False
         self.add_class("empty")
         self.query_one(OptionList).clear_options()
         self.query_one("#session-status", Static).update(f"Error loading sessions: {error}")
+        self.post_message(self.Changed())
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         event.stop()

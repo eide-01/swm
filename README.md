@@ -113,7 +113,7 @@ swm
 # equivalent: swm tui
 ```
 
-The directory list appears on the left. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically. Search and the pane-count field sit above the work areas.
+The left column groups search, pane count, domain filters, and directories. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically.
 
 | Focus | Key | Action |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ The directory list appears on the left. Managed sessions and on-demand directory
 | Lists | Left / Right | Cycle through all domains and the configured domains. |
 | Lists | `r` / `q` | Refresh / quit. |
 
-Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
 
 Opening a workspace closes the TUI before SSH takes over the terminal. The TUI does not reopen automatically after you detach or exit; run `swm` again to return.
 
