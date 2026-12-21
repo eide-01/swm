@@ -188,7 +188,7 @@ python -m pytest -ra
 
 Unit tests mock SSH. When tmux is available, integration tests use an isolated temporary socket to exercise session creation, reuse, layouts, concurrency, and attach/detach. Agent tests use temporary executables rather than real coding agents. The isolated SSH integration test starts its own loopback server and temporary credentials when its prerequisites are available; otherwise it is skipped. It does not connect to a user's server.
 
-A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself. See [the package verification report](docs/verifica-pacchetto-deb.md) for details and limitations.
+A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself.
 
 ## Scope
 
