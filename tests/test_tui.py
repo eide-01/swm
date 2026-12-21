@@ -102,6 +102,88 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
+def test_status_and_footer_alignment(monkeypatch) -> None:
+    from textual.widgets import Footer
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            for size in ((120, 35), (80, 24), (120, 24), (180, 50)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                title = app.query_one("#directory-title")
+                status = app.query_one("#status")
+                footer = app.query_one(Footer)
+                assert status.content_region.x == title.content_region.x
+                first_key = footer.children[0]
+                rendered = first_key.render().plain
+                leading_spaces = len(rendered) - len(rendered.lstrip(" "))
+                assert first_key.region.x + leading_spaces == title.content_region.x
+                assert footer.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
+                if size[0] >= 100 and size[1] >= 26:
+                    assert footer.region.height == 3
+                    assert first_key.region.y == footer.region.y + 1
+                    assert footer.region.bottom - first_key.region.bottom == 1
+                else:
+                    assert footer.region.height == 1
+                assert app.query_one("#contexts").region.height >= 3
+
+    asyncio.run(scenario())
+
+
+def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
+    from textual.command import CommandInput, CommandList, CommandPalette
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        seen = []
+        monkeypatch.setattr(app, "_handoff", lambda *args: seen.append(args))
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            await pilot.press("ctrl+p")
+            await pilot.pause(0.3)
+            assert isinstance(app.screen, CommandPalette)
+            await pilot.press("k", "e", "y", "s")
+            await pilot.pause(0.5)
+            assert app.screen.query_one(CommandInput).value == "keys"
+            commands = app.screen.query_one(CommandList)
+            assert commands.option_count == 1
+            assert "Keys" in str(commands.get_option_at_index(0).prompt)
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            assert not isinstance(app.screen, CommandPalette)
+            assert len(app.screen.query("HelpPanel")) == 1
+            assert "Esc  Close keys" in str(app.screen.query_one("#keys-close-hint").render())
+            assert not seen
+            await pilot.press("ctrl+p")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CommandPalette)
+            await pilot.press("escape")
+            assert not isinstance(app.screen, CommandPalette)
+            assert len(app.screen.query("HelpPanel")) == 1
+            await pilot.press("escape")
+            await pilot.pause()
+            assert len(app.screen.query("HelpPanel")) == 0
+            assert app.focused is app.query_one("#contexts")
+            await pilot.press("ctrl+p")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CommandPalette)
+            await pilot.press("escape")
+            assert not isinstance(app.screen, CommandPalette)
+            assert not seen
+
+    asyncio.run(scenario())
+
+
 def test_sidebar_adapts_and_details_scroll_on_small_terminal(monkeypatch) -> None:
     from swm.sessions import SessionInfo, SessionMode
     from swm.tui_sessions import SessionList

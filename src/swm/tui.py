@@ -10,9 +10,10 @@ from functools import partial
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Static
+from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Static
 from rich.markup import escape
 
 from .config import Config
@@ -56,6 +57,14 @@ class MessageScreen(ModalScreen[None]):
         self.dismiss()
 
 
+class KeysHelpPanel(HelpPanel):
+    """Textual's key help with an explicit keyboard dismissal hint."""
+
+    def compose(self) -> ComposeResult:
+        yield Static("Esc  Close keys", id="keys-close-hint")
+        yield from super().compose()
+
+
 class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     """Master-detail TUI backed exclusively by the reusable application core."""
 
@@ -63,7 +72,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     CSS = """
     Screen { background: #0c1219; color: #e9eef5; }
     Header { background: #111d29; color: #f4f8fc; text-style: bold; }
-    Footer { background: #111d29; color: #aab9ca; }
+    /* FooterKey renders a leading space; account for it in the left inset. */
+    Footer { background: #111d29; color: #aab9ca; height: 3; padding: 1 3 1 2; }
+    Footer.short { height: 1; padding: 0 3 0 2; }
+    Footer.compact { height: 1; padding: 0 1 0 0; }
     Footer > .footer--key { color: #70d6c4; }
     Footer > .footer--description { color: #d6dee8; }
     #main { height: 1fr; padding: 1 2 0 2; }
@@ -97,7 +109,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #details.visible { display: block; }
     #details-kicker { color: #70d6c4; text-style: bold; }
     #details-text { color: #dce5ef; height: auto; }
-    #status { color: #d6dee8; height: 1; margin-top: 1; }
+    #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
+    #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
+    #main.compact #status { margin-bottom: 0; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
     .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
@@ -110,6 +124,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("space", "launch_agent", "Agent"),
         Binding("r", "refresh", "Refresh"),
         Binding("i", "inspect", "Info"),
+        Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -150,11 +165,26 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Let the command palette handle its own editing and submit keys."""
+        if self._ui_ready and isinstance(self.screen, CommandPalette) and action in {"open_shell", "previous_domain", "next_domain", "hide_help_panel"}:
+            return False
+        if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
+            return False
+        return super().check_action(action, parameters)
+
+    def action_show_help_panel(self) -> None:
+        if not self.screen.query(HelpPanel):
+            self.screen.mount(KeysHelpPanel())
+
     def on_resize(self, event: events.Resize) -> None:
         """Stack work areas when side-by-side columns would be too narrow."""
         if self._ui_ready:
             self.query_one("#lists").set_class(event.size.width < 100, "narrow")
             self.query_one("#main").set_class(event.size.width < 100, "compact")
+            footer = self.query_one(Footer)
+            footer.set_class(event.size.width < 100, "compact")
+            footer.set_class(event.size.height < 26, "short")
 
     def _filtered_contexts(self) -> list[Context]:
         search = self.query_one("#filter", Input).value.casefold().strip()
