@@ -1,6 +1,6 @@
-from d11_workspace_manager.config import Config
-from d11_workspace_manager.discovery import discover_contexts, parse_discovery_output
-from d11_workspace_manager.errors import DiscoveryError, SSHError
+from swm.config import Config
+from swm.discovery import discover_contexts, parse_discovery_output
+from swm.errors import DiscoveryError, SSHError
 
 
 def config() -> Config:
@@ -19,13 +19,13 @@ def test_discovery_is_shallow(monkeypatch) -> None:
     def run(_config, command):
         seen["command"] = command
         return CompletedProcess([], 0, "./\n./lab\n./lab/demo\n", "")
-    monkeypatch.setattr("d11_workspace_manager.discovery.run_ssh", run)
+    monkeypatch.setattr("swm.discovery.run_ssh", run)
     assert [item.remote_path for item in discover_contexts(config())] == ["/srv", "/srv/lab", "/srv/lab/demo"]
     assert "-maxdepth 2" in seen["command"]
 
 
 def test_discovery_maps_ssh_error(monkeypatch) -> None:
-    monkeypatch.setattr("d11_workspace_manager.discovery.run_ssh", lambda *_: (_ for _ in ()).throw(SSHError("down")))
+    monkeypatch.setattr("swm.discovery.run_ssh", lambda *_: (_ for _ in ()).throw(SSHError("down")))
     try:
         discover_contexts(config())
     except DiscoveryError as error:

@@ -8,3 +8,7 @@ allowed = ["infra", "projects", "lab"]
 
 [discovery]
 exclude = []
+
+[workspace]
+default_panes = 2
+agent = "pi" # pi, opencode, codex, or claude

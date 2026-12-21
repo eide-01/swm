@@ -1,7 +1,7 @@
 import pytest
 
-from d11_workspace_manager.contexts import Context, parse_identifier
-from d11_workspace_manager.errors import InvalidContextError
+from swm.contexts import Context, parse_identifier
+from swm.errors import InvalidContextError
 
 
 def test_context_has_stable_paths() -> None:

@@ -1,4 +1,4 @@
-"""Textual user interface for selecting and launching D11 contexts."""
+"""Textual user interface for selecting and launching SWM contexts."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Static
 from rich.markup import escape
@@ -20,7 +20,9 @@ from .contexts import Context
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
 from .inspection import ContextInspection, inspect_context
-from .launcher import launch_opencode, open_shell
+from .launcher import launch_agent, open_shell
+from .sessions import SessionMode, list_sessions
+from .tui_sessions import SessionList
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,14 @@ class LaunchRequest:
 
     context: Context
     operation: Callable[[Config, Context], int]
+
+
+@dataclass(frozen=True)
+class AttachRequest:
+    """Attach to an existing session after the TUI has exited."""
+
+    identifier: str
+    mode: SessionMode
 
 
 class MessageScreen(ModalScreen[None]):
@@ -40,39 +50,55 @@ class MessageScreen(ModalScreen[None]):
         self.message = message
 
     def compose(self) -> ComposeResult:
-        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message), Button("Close", id="close", variant="primary"), classes="dialog")
+        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message, markup=False), Button("Close", id="close", variant="primary"), classes="dialog")
 
     def on_button_pressed(self, _: Button.Pressed) -> None:
         self.dismiss()
 
 
-class WorkspaceApp(App[LaunchRequest | None]):
+class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     """Master-detail TUI backed exclusively by the reusable application core."""
 
-    TITLE = "D11 Workspace Manager"
+    TITLE = "SWM — SSH Workspace Manager"
     CSS = """
     Screen { background: #0c1219; color: #e9eef5; }
     Header { background: #111d29; color: #f4f8fc; text-style: bold; }
     Footer { background: #111d29; color: #aab9ca; }
     Footer > .footer--key { color: #70d6c4; }
     Footer > .footer--description { color: #d6dee8; }
-    #main { height: 1fr; }
-    #sidebar { width: 38; min-width: 30; padding: 2 1; border-right: solid #26384b; background: #0f1822; }
-    #details { width: 1fr; padding: 3 4; }
-    #sidebar-title { color: #70d6c4; text-style: bold; margin-bottom: 1; }
-    #sidebar-hint { color: #8799ad; margin-bottom: 1; }
-    #filter { margin-bottom: 1; }
-    #domain-nav { color: #9eb1c4; height: auto; padding: 0 1; }
-    #filter { background: #101c28; color: #e9eef5; border: tall #38516a; }
-    #filter:focus { border: tall #70d6c4; }
+    #main { height: 1fr; padding: 1 2 0 2; }
+    #toolbar { height: 3; margin-bottom: 1; }
+    #main.compact { padding-top: 0; }
+    #main.compact #toolbar, #main.compact #domain-nav { margin-bottom: 0; }
+    #filter { width: 1fr; }
+    #terminal-label { width: auto; padding: 1 1; color: #dce5ef; }
+    #terminals { width: 8; }
+    Input { background: #101c28; color: #e9eef5; border: tall #38516a; }
+    Input:focus { border: tall #70d6c4; }
+    #domain-nav { color: #b7c8d8; height: 1; margin-bottom: 1; padding-left: 1; }
+    #lists { height: 1fr; layout: horizontal; }
+    #directory-panel { width: 1fr; height: 1fr; }
+    #sidebar { width: 40%; min-width: 35; height: 1fr; margin-left: 2; }
+    #lists.narrow { layout: vertical; }
+    #lists.narrow #directory-panel { width: 1fr; height: 2fr; }
+    #lists.narrow #sidebar { width: 1fr; min-width: 0; height: 1fr; margin: 1 0 0 0; }
+    #lists.narrow #sidebar.info-open { height: 9; }
+    #directory-title { color: #70d6c4; text-style: bold; height: 1; padding-left: 1; }
     #contexts { height: 1fr; background: #101923; border: tall #26384b; }
-    #contexts:focus { border: tall #70d6c4; }
+    #contexts:focus, #session-options:focus { border: tall #70d6c4; }
+    SessionList { height: 1fr; min-height: 4; }
+    #lists.narrow SessionList.empty { height: 3; }
+    #session-status { padding-left: 1; }
+    #session-options { background: #101923; border: tall #26384b; }
     OptionList > .option-list--option { padding: 0 1; }
     OptionList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; text-style: bold; }
-    #details-kicker { color: #70d6c4; text-style: bold; margin-bottom: 1; }
+    #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 1 1; border: tall #26384b; background: #172635; overflow-y: auto; }
+    #lists.narrow #details { padding: 0 1; }
+    #details.visible { display: block; }
+    #details-kicker { color: #70d6c4; text-style: bold; }
     #details-text { color: #dce5ef; height: auto; }
-    #status { color: #9eb1c4; margin-top: 3; }
-    .dialog { width: 62; height: auto; padding: 2 3; border: tall #70d6c4; background: #111d29; }
+    #status { color: #d6dee8; height: 1; margin-top: 1; }
+    .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
     .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
@@ -81,9 +107,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
         Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", priority=True),
-        Binding("space", "launch_opencode", "OpenCode", priority=True),
-        Binding("2", "open_multiple(2)", "2 shells"),
-        Binding("3", "open_multiple(3)", "3 shells"),
+        Binding("space", "launch_agent", "Agent"),
         Binding("r", "refresh", "Refresh"),
         Binding("i", "inspect", "Info"),
         Binding("q", "quit", "Quit"),
@@ -98,26 +122,39 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self.inspection: ContextInspection | None = None
         self._active_domain = "All"
         self._ui_ready = False
+        self._refresh_generation = 0
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
-        with Horizontal(id="main"):
-            with Vertical(id="sidebar"):
-                yield Static("REMOTE DIRECTORIES", id="sidebar-title")
-                yield Static("Tab list/search · ↑↓ select\nEnter shell · Space OpenCode\n2 / 3 split shells", id="sidebar-hint")
-                yield OptionList(id="contexts")
-                yield Input(placeholder="Search name or domain", id="filter")
-                yield Static("", id="domain-nav")
-            with Vertical(id="details"):
-                yield Static("WORKSPACE", id="details-kicker")
-                yield Static("Waiting for remote discovery…", id="details-text")
-                yield Static("", id="status")
+        with Vertical(id="main"):
+            with Horizontal(id="toolbar"):
+                yield Input(placeholder="Search directories", id="filter")
+                yield Label("Panes", id="terminal-label")
+                yield Input(value=str(self.config.default_panes), id="terminals")
+            yield Static("", id="domain-nav")
+            with Horizontal(id="lists"):
+                with Vertical(id="directory-panel"):
+                    yield Static(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}", id="directory-title")
+                    yield OptionList(id="contexts")
+                with Vertical(id="sidebar"):
+                    yield SessionList()
+                    with VerticalScroll(id="details"):
+                        yield Static("DIRECTORY INFO", id="details-kicker")
+                        yield Static("", id="details-text")
+            yield Static("", id="status", markup=False)
         yield Footer()
 
     def on_mount(self) -> None:
         self.sub_title = f"{self.config.user}@{self.config.host}"
         self._ui_ready = True
+        self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
+
+    def on_resize(self, event: events.Resize) -> None:
+        """Stack work areas when side-by-side columns would be too narrow."""
+        if self._ui_ready:
+            self.query_one("#lists").set_class(event.size.width < 100, "narrow")
+            self.query_one("#main").set_class(event.size.width < 100, "compact")
 
     def _filtered_contexts(self) -> list[Context]:
         search = self.query_one("#filter", Input).value.casefold().strip()
@@ -165,7 +202,7 @@ class WorkspaceApp(App[LaunchRequest | None]):
             panel.update("[b]No directory selected.[/]\n\nUse search or choose a domain to find a remote workspace.")
             return
         item = self.selected
-        lines = [f"[b]{escape(item.name)}[/b]", f"[dim]{escape(item.domain)}[/]", "", f"[dim]RELATIVE PATH[/]  {escape(item.relative_path)}", f"[dim]REMOTE PATH[/]    {escape(item.remote_path)}", "", "[b]Enter[/] resumes shell · [b]Space[/] resumes OpenCode · [b]2/3[/] split shells · [b]i[/] info."]
+        lines = [f"[b]{escape(item.name)}[/b]  {escape(item.domain)}", f"Relative: {escape(item.relative_path)}", f"Remote: {escape(item.remote_path)}"]
         if self.inspection and self.inspection.context == item:
             inspection = self.inspection
             lines.extend(["", f"Accessible: {'yes' if inspection.accessible else 'no'}", f"Compose: {'yes' if inspection.compose_present else 'no'}", f"Git: {'yes' if inspection.git_present else 'no'}"])
@@ -177,14 +214,29 @@ class WorkspaceApp(App[LaunchRequest | None]):
             self.log.exception(error)
         self.push_screen(MessageScreen("Error", message))
 
-    @work(exclusive=True)
-    async def _refresh(self) -> None:
-        try:
-            contexts = await asyncio.to_thread(discover_contexts, self.config)
-        except WorkspaceManagerError as error:
-            self._show_error(error)
-            return
-        self._apply_refresh(contexts)
+    @work(exclusive=True, group="refresh")
+    async def _refresh(self, generation: int) -> None:
+        async def discovery() -> None:
+            try:
+                contexts = await asyncio.to_thread(discover_contexts, self.config)
+            except WorkspaceManagerError as error:
+                if generation == self._refresh_generation:
+                    self.query_one("#status", Static).update(f"Discovery failed: {error}")
+                return
+            if generation == self._refresh_generation:
+                self._apply_refresh(contexts)
+
+        async def sessions() -> None:
+            try:
+                found = await asyncio.to_thread(list_sessions, self.config)
+            except WorkspaceManagerError as error:
+                if generation == self._refresh_generation:
+                    self.query_one(SessionList).set_error(str(error))
+                return
+            if generation == self._refresh_generation:
+                self.query_one(SessionList).set_sessions(found)
+
+        await asyncio.gather(discovery(), sessions())
 
     def _apply_refresh(self, contexts: list[Context]) -> None:
         """Apply discovery results on Textual's UI thread."""
@@ -192,30 +244,39 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self.inspection = None
         self._render_domain_nav()
         self._schedule_render()
-        self.query_one("#contexts", OptionList).focus()
+        if self.focused is None:
+            self.query_one("#contexts", OptionList).focus()
         self.query_one("#status", Static).update(f"Found {len(contexts)} directories.")
 
-    @work(exclusive=True)
+    @work(exclusive=True, group="inspect")
     async def _inspect(self, context: Context) -> None:
         try:
             inspection = await asyncio.to_thread(inspect_context, self.config, context)
         except WorkspaceManagerError as error:
-            self._show_error(error)
+            if context == self.selected:
+                self._show_error(error)
             return
         self._apply_inspection(inspection)
 
     def _apply_inspection(self, inspection: ContextInspection) -> None:
         """Apply shallow inspection results on Textual's UI thread."""
+        if inspection.context != self.selected:
+            return
         self.inspection = inspection
         self._render_details()
         self.query_one("#status", Static).update("Info updated.")
 
     def action_refresh(self) -> None:
+        self._refresh_generation += 1
         self.query_one("#status", Static).update("Discovering remote directories…")
-        self._refresh()
+        self.query_one(SessionList).set_loading()
+        self._refresh(self._refresh_generation)
 
     def action_inspect(self) -> None:
         if self.selected is not None:
+            self.query_one("#sidebar").add_class("info-open")
+            self.query_one("#details").add_class("visible")
+            self._render_details()
             self.query_one("#status", Static).update("Checking directory info…")
             self._inspect(self.selected)
 
@@ -228,39 +289,60 @@ class WorkspaceApp(App[LaunchRequest | None]):
         self._schedule_render()
 
     def action_previous_domain(self) -> None:
-        self._change_domain(-1)
+        if isinstance(self.focused, Input):
+            self.focused.action_cursor_left()
+        else:
+            self._change_domain(-1)
 
     def action_next_domain(self) -> None:
-        self._change_domain(1)
+        if isinstance(self.focused, Input):
+            self.focused.action_cursor_right()
+        else:
+            self._change_domain(1)
 
     def _handoff(self, context: Context, operation: Callable[[Config, Context], int]) -> None:
         """Close the UI before the CLI gives SSH the current terminal."""
         self.exit(LaunchRequest(context, operation))
 
+    def _terminal_count(self) -> int | None:
+        value = self.query_one("#terminals", Input).value.strip()
+        if value not in {"1", "2", "3", "4"}:
+            self.query_one("#status", Static).update("Terminals must be a number from 1 to 4.")
+            self.query_one("#terminals", Input).focus()
+            return None
+        return int(value)
+
     def action_open_shell(self) -> None:
-        if self.selected is not None:
-            self._handoff(self.selected, open_shell)
+        if self._ui_ready and isinstance(self.screen, MessageScreen):
+            self.screen.dismiss()
+            return
+        if self._ui_ready and self.focused is self.query_one("#session-options", OptionList):
+            # Let the session widget process Enter and emit its Selected message.
+            self.query_one("#session-options", OptionList).action_select()
+        elif self.selected is not None and (not self._ui_ready or self.focused in (self.query_one("#contexts", OptionList), self.query_one("#terminals", Input))):
+            count = self._terminal_count() if self._ui_ready else self.config.default_panes
+            if count is not None:
+                self._handoff(self.selected, partial(open_shell, terminals=count))
 
-    def action_open_multiple(self, terminals: int) -> None:
-        if self.selected is not None and not isinstance(self.focused, Input):
-            self._handoff(self.selected, partial(open_shell, terminals=terminals))
+    def action_launch_agent(self) -> None:
+        if self.selected is not None and (not self._ui_ready or self.focused is self.query_one("#contexts", OptionList)):
+            count = self._terminal_count() if self._ui_ready else self.config.default_panes
+            if count is not None:
+                self._handoff(self.selected, partial(launch_agent, terminals=count))
 
-    def action_launch_opencode(self) -> None:
-        if self.selected is not None:
-            self._handoff(self.selected, launch_opencode)
+    def on_session_list_selected(self, event: SessionList.Selected) -> None:
+        self.exit(AttachRequest(event.session.identifier, event.session.mode))
 
     def action_quit(self) -> None:
         self.exit()
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if self._ui_ready:
-            if event.input.value.endswith(" "):
-                event.input.value = event.input.value[:-1]
-                self.action_launch_opencode()
-                return
+        if self._ui_ready and event.input.id == "filter":
             self._schedule_render()
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_list.id != "contexts":
+            return
         contexts = self._filtered_contexts()
         if event.option_index < len(contexts):
             self.selected = contexts[event.option_index]

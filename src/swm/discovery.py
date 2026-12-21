@@ -1,4 +1,4 @@
-"""Remote, uncached, shallow discovery of D11 context directories."""
+"""Remote, uncached, shallow discovery of workspace directories."""
 
 from __future__ import annotations
 

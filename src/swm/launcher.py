@@ -17,10 +17,10 @@ def require_context(identifier: str, contexts: list[Context]) -> Context:
     raise ContextNotFoundError(f"Context not found in the current discovery results: {identifier}")
 
 
-def _launch(config: Config, context: Context, terminals: int, layout: Layout, *, opencode: bool) -> int:
+def _launch(config: Config, context: Context, terminals: int, layout: Layout, *, agent: str | None) -> int:
     if not directory_accessible(config, context.remote_path):
         raise SSHError(f"Remote directory is not accessible: {context.identifier}")
-    command = build_tmux_command(context, terminals=terminals, layout=layout, opencode=opencode)
+    command = build_tmux_command(context, terminals=terminals, layout=layout, agent=agent)
     status = run_ssh_interactive(config, command)
     if status != 0:
         raise SSHError(f"Remote tmux connection ended with status {status}. Run the same command to reconnect.")
@@ -28,8 +28,13 @@ def _launch(config: Config, context: Context, terminals: int, layout: Layout, *,
 
 
 def open_shell(config: Config, context: Context, *, terminals: int = 1, layout: Layout = Layout.PANES) -> int:
-    return _launch(config, context, terminals, layout, opencode=False)
+    return _launch(config, context, terminals, layout, agent=None)
 
 
 def launch_opencode(config: Config, context: Context, *, terminals: int = 1, layout: Layout = Layout.PANES) -> int:
-    return _launch(config, context, terminals, layout, opencode=True)
+    return _launch(config, context, terminals, layout, agent="opencode")
+
+
+def launch_agent(config: Config, context: Context, *, terminals: int = 1, layout: Layout = Layout.PANES) -> int:
+    """Launch or resume the configured agent in its own session."""
+    return _launch(config, context, terminals, layout, agent=config.agent)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+import re
 from typing import Any
 
 try:
@@ -14,7 +15,13 @@ except ModuleNotFoundError:  # Python 3.10 on Ubuntu 22.04
 from .contexts import parse_identifier
 from .errors import ConfigurationError, InvalidContextError
 
-DEFAULT_CONFIG_PATH = Path.home() / ".config" / "d11-workspace-manager" / "config.toml"
+DEFAULT_CONFIG_PATH = Path.home() / ".config" / "swm" / "config.toml"
+AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
+
+
+def valid_agent(value: object) -> bool:
+    """Only a single executable name, never a path, option or shell fragment."""
+    return isinstance(value, str) and value != "shell" and bool(AGENT_NAME.fullmatch(value))
 
 
 @dataclass(frozen=True)
@@ -24,6 +31,8 @@ class Config:
     root: str
     allowed_domains: tuple[str, ...]
     excluded: frozenset[str]
+    default_panes: int = 2
+    agent: str = "pi"
 
 
 def _string(data: dict[str, Any], key: str, section: str) -> str:
@@ -67,4 +76,13 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
         excluded = frozenset(excluded_raw)
     except InvalidContextError as error:
         raise ConfigurationError(f"Invalid configuration: discovery.exclude: {error}") from error
-    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded)
+    workspace = raw.get("workspace", {})
+    if not isinstance(workspace, dict):
+        raise ConfigurationError("Invalid configuration: workspace must be a table.")
+    default_panes = workspace.get("default_panes", 2)
+    if type(default_panes) is not int or not 1 <= default_panes <= 4:
+        raise ConfigurationError("Invalid configuration: workspace.default_panes must be an integer from 1 to 4.")
+    agent = workspace.get("agent", "pi")
+    if not valid_agent(agent):
+        raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")
+    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent)

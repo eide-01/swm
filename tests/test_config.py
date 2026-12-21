@@ -1,9 +1,12 @@
 from pathlib import Path
+import os
+import subprocess
+import sys
 
 import pytest
 
-from d11_workspace_manager.config import load_config
-from d11_workspace_manager.errors import ConfigurationError
+from swm.config import load_config
+from swm.errors import ConfigurationError
 
 
 def test_loads_valid_configuration(tmp_path: Path) -> None:
@@ -12,6 +15,59 @@ def test_loads_valid_configuration(tmp_path: Path) -> None:
     config = load_config(file)
     assert config.allowed_domains == ("projects", "lab")
     assert config.excluded == frozenset({"lab/scratch"})
+
+
+@pytest.mark.parametrize("agent", ["pi", "opencode", "codex", "claude", "aider"])
+@pytest.mark.parametrize("panes", [1, 2, 3, 4])
+def test_workspace_settings(tmp_path: Path, agent: str, panes: int) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text(f'[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[workspace]\ndefault_panes={panes}\nagent="{agent}"\n')
+    config = load_config(file)
+    assert (config.default_panes, config.agent) == (panes, agent)
+
+
+@pytest.mark.parametrize("settings", ['default_panes=0', 'default_panes=5', 'default_panes=true', 'default_panes="2"', 'agent="pi; touch /tmp/bad"', 'agent=""', 'agent=1'])
+def test_invalid_workspace_settings(tmp_path: Path, settings: str) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[workspace]\n' + settings)
+    with pytest.raises(ConfigurationError, match="workspace"):
+        load_config(file)
+
+
+def test_default_config_ignores_legacy_file(tmp_path: Path) -> None:
+    legacy = tmp_path / ".config" / "d11-workspace-manager" / "config.toml"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('[server]\nhost="legacy"\nuser="u"\nroot="/srv"\n[domains]\nallowed=["lab"]\n')
+    script = """from pathlib import Path
+from swm.config import DEFAULT_CONFIG_PATH, load_config
+from swm.errors import ConfigurationError
+assert DEFAULT_CONFIG_PATH == Path.home() / '.config/swm/config.toml'
+try:
+    load_config()
+except ConfigurationError as error:
+    assert 'not found' in str(error)
+else:
+    raise AssertionError('legacy configuration was unexpectedly loaded')
+"""
+    subprocess.run([sys.executable, "-c", script], env={**os.environ, "HOME": str(tmp_path)}, check=True)
+    assert legacy.exists()
+    assert not (tmp_path / ".config" / "swm").exists()
+
+
+def test_explicit_config_normalizes_root(tmp_path: Path) -> None:
+    explicit = tmp_path / "other.toml"
+    explicit.write_text('[server]\nhost="other"\nuser="u"\nroot="/srv/work///"\n[domains]\nallowed=["lab"]\n')
+    config = load_config(explicit)
+    assert config.host == "other"
+    assert config.root == "/srv/work"
+    assert config.excluded == frozenset()
+
+
+def test_invalid_toml_reports_read_error(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('[server\nhost="broken"')
+    with pytest.raises(ConfigurationError, match="Unable to read configuration"):
+        load_config(file)
 
 
 def test_missing_configuration_fails(tmp_path: Path) -> None:
@@ -23,6 +79,8 @@ def test_missing_configuration_fails(tmp_path: Path) -> None:
     '[server]\nhost="x"\nuser="u"\nroot="relative"\n[domains]\nallowed=["lab"]\n',
     '[server]\nhost="x"\nuser="u"\nroot="/srv/d11"\n[domains]\nallowed=[]\n',
     '[server]\nhost="x"\nuser="u"\nroot="/srv/d11"\n[domains]\nallowed=["lab/x"]\n',
+    '[server]\nhost="x"\nuser="u"\nroot="/srv"\n[domains]\nallowed=["lab", " lab "]\n',
+    '[server]\nhost="x"\nuser="u"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[discovery]\nexclude=["unknown/item"]\n',
     '[server]\nhost="x"\nuser="u"\nroot="/srv/d11"\n[domains]\nallowed=["lab"]\n[discovery]\nexclude=["lab/a/b"]\n',
 ])
 def test_invalid_configuration_fails(tmp_path: Path, content: str) -> None:

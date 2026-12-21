@@ -1,146 +1,195 @@
-# D11 Workspace Manager
+# SWM — SSH Workspace Manager
 
-A minimal Python CLI and terminal UI for selecting remote directories, opening persistent remote tmux shells, or starting OpenCode on the server. It is a launcher only: it does not administer infrastructure, Docker, deployments, backups, or remote Git repositories.
+SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. It discovers configured workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
 
-## Remote layout
-
-- Repository: `~/Desktop/d11-workspace-manager`
-- Local configuration: `~/.config/d11-workspace-manager/config.toml`
-- Remote root: `/srv`
-
-The selectable directories are `/srv`, the configured domains `/srv/infra`, `/srv/projects`, `/srv/lab`, and their direct child directories. Discovery is limited to depth 2, never scans inside a selected directory, and has no persistent cache.
+Each workspace can have a shell session and a separate session for each agent. Disconnecting SSH does not end those sessions: reconnect later and continue where you left off.
 
 ## Requirements
 
-The local machine needs Ubuntu 26.04 amd64, Python 3.14, an OpenSSH client, and the `.deb` package. Install tmux on the remote server (not on the client):
+**Local machine**
+
+- Python 3.10 or later when installing from source.
+- An OpenSSH client and access to the remote host.
+- SSH authentication that works without an interactive password prompt, normally an SSH key available to `ssh-agent`. SWM's background discovery and session listing use OpenSSH in batch mode.
+
+**Remote host**
+
+- An SSH server, `tmux`, `flock`, and GNU `find`.
+- The configured agent executable, installed and available in the remote user's interactive shell. An agent is not needed for shell-only workspaces.
+- Read and execute access to the configured root and workspace directories.
+
+SWM does not store SSH passwords. Configure authentication with OpenSSH, `ssh-agent`, and optionally `~/.ssh/config`; verify access independently before using SWM:
 
 ```bash
-ssh d11-server
-sudo apt install tmux
+ssh user@server-alias
 ```
 
-OpenCode must also be installed on the remote server and available in its interactive shell if you use the OpenCode command. The package includes the application's Python dependencies in an isolated virtual environment under `/opt/d11-workspace-manager`.
+SSH connections use encrypted keepalive probes every 30 seconds, with a limit of three unanswered probes.
 
-Configure SSH access first (keys and, optionally, an alias in `~/.ssh/config`), then verify it with a command such as `ssh d11-server`. SSH sessions use encrypted keepalives every 30 seconds and end after three unanswered probes (about 90 seconds).
+## Installation
 
-## Install the Ubuntu package
+### Ubuntu package
 
-GitHub Actions builds an Ubuntu 26.04 amd64 `.deb` on every push to `main` (including merges) and runs the test suite before packaging. The package is available as the `d11-workspace-manager-deb` artifact on the successful workflow run. It is not published to an APT repository.
-
-Download the artifact, then install it:
+GitHub Actions runs tests on pull requests and builds an Ubuntu 26.04 amd64 `.deb` on pushes to `main` and manual workflow runs. Download the `swm-deb` artifact from a successful package build, then install it:
 
 ```bash
-sudo apt install ./d11-workspace-manager_0.2.0_amd64.deb
-d11 --help
+sudo apt install ./swm_0.2.0_amd64.deb
+swm --help
 ```
 
-To remove the package later, run `sudo apt remove d11-workspace-manager`. Your personal configuration is not removed and remains at `~/.config/d11-workspace-manager/config.toml`.
-
-## Local development
+The package installs a wrapper at `/usr/bin/swm` and an isolated Python environment under `/opt/swm`. It is not published to an APT repository. To remove it:
 
 ```bash
-cd ~/Desktop/d11-workspace-manager
+sudo apt remove swm
+```
+
+Removing the package does not remove your personal configuration.
+
+### Install from source
+
+From the repository root, create a virtual environment and install the project:
+
+```bash
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -e '.[dev]'
-pytest
+. .venv/bin/activate
+python -m pip install .
+swm --help
 ```
+
+The `swm` executable is available while that environment is active. For development, install the test dependencies with `python -m pip install -e '.[dev]'` instead.
 
 ## Configuration
 
-Create the per-user configuration if it does not already exist:
+SWM reads `~/.config/swm/config.toml` by default. From a source checkout, create an initial file **only if you do not already have one**:
 
 ```bash
-mkdir -p ~/.config/d11-workspace-manager
-cp config.example.toml ~/.config/d11-workspace-manager/config.toml
-chmod 600 ~/.config/d11-workspace-manager/config.toml
+mkdir -p ~/.config/swm
+cp -n config.example.toml ~/.config/swm/config.toml
+chmod 600 ~/.config/swm/config.toml
 ```
 
-Example TOML configuration:
+Edit the file to match your server and directories:
 
 ```toml
 [server]
-host = "d11-server"
-user = "miche"
+host = "server-alias"  # IP address, hostname, or SSH alias
+user = "remote-user"
 root = "/srv"
 
 [domains]
 allowed = ["infra", "projects", "lab"]
 
 [discovery]
-exclude = [] # domain/directory identifiers
+exclude = ["lab/scratch"]
+
+[workspace]
+default_panes = 2
+agent = "pi"
 ```
 
-If you already have a configuration, set `server.root` to `/srv` and `domains.allowed` to `infra`, `projects`, and `lab`. Rename any `infrastructure/...` exclusions to `infra/...` as needed. The example file never overwrites your existing configuration.
+| Setting | Meaning |
+| --- | --- |
+| `server.host` | Remote hostname, IP address, or OpenSSH host alias. |
+| `server.user` | Remote SSH username. |
+| `server.root` | Absolute remote path containing the configured domains. |
+| `domains.allowed` | Non-empty list of allowed direct child directory names. |
+| `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
+| `workspace.default_panes` | Default minimum number of terminals, from 1 to 4. Defaults to `2`. |
+| `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
 
-Use `--config` to select another configuration file, for example:
+An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
+
+Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
 
 ```bash
-d11 --config /tmp/d11.toml list
+swm --config /path/to/config.toml
+swm --config /path/to/config.toml list
 ```
 
-## Commands
+## Start the terminal interface
 
-```text
-d11 list
-d11 list --json
-d11 refresh
-d11 open
-d11 open .
-d11 open lab
-d11 open infra/nocodb
-d11 open projects/client-a -n 3
-d11 open projects/client-a -n 3 --layout windows
-d11 opencode projects/client-a
-d11 opencode projects/client-a -n 2
-d11 inspect projects/client-a
-d11 tui
-d11 --debug list
+```bash
+swm
+# equivalent: swm tui
 ```
 
-`list` and `refresh` always perform a new scan. `list --json` returns a domain/path-sorted array of `{domain, name, relative_path, remote_path}` objects with stable key ordering. The root has an empty domain and relative path `.`. `open` without an identifier uses numbered prompts.
+The directory list appears on the left. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically. Search and the pane-count field sit above the work areas.
 
-`inspect` reports only whether the directory is accessible and whether it contains Compose files or a `.git` directory. It does not read file contents, `.env` files, secrets, databases, or runtime directories.
+| Focus | Key | Action |
+| --- | --- | --- |
+| Any list | `Tab` / `Shift+Tab` | Move between focusable controls. |
+| Directory list | Up / Down | Select a directory. |
+| Directory list | `Enter` | Open or resume its shell session. |
+| Directory list | `Space` | Open or resume its configured agent session. |
+| Directory list | `i` | Inspect the selected directory. |
+| Pane-count field | `1`–`4`, then `Enter` | Set the minimum pane count and open the selected directory's shell. |
+| Session list | `Enter` | Attach to the selected existing session. |
+| Lists | Left / Right | Cycle through all domains and the configured domains. |
+| Lists | `r` / `q` | Refresh / quit. |
 
-## Persistent remote terminals
+Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
 
-Each selected remote path has a stable tmux session for shells and a separate one for OpenCode. The tmux server runs on the remote host using the dedicated `d11-workspace` socket; it is not tied to the local SSH client.
+Opening a workspace closes the TUI before SSH takes over the terminal. The TUI does not reopen automatically after you detach or exit; run `swm` again to return.
 
-- `d11 open projects/client-a` opens or resumes the shell session.
-- `d11 open projects/client-a -n 2` opens or resumes with at least two split panes.
-- `d11 open projects/client-a -n 3 --layout windows` opens or resumes with at least three tmux windows (tabs).
-- `d11 opencode projects/client-a -n 3` starts/resumes OpenCode with two additional shell panes in the same project.
-- A repeat launch reuses the session; requesting fewer terminals never closes existing ones. Pane mode adds missing panes in the currently selected window; window mode adds missing windows. New terminals start in the selected remote directory.
+## CLI reference
 
-With the default tmux key bindings:
+```bash
+swm list                               # discover directories
+swm list --json                        # machine-readable directory list
+swm refresh                            # run discovery again
+swm open                               # choose a directory interactively
+swm open .                             # open the configured root
+swm open projects                      # open a domain
+swm open projects/example              # open a workspace
+swm open projects/example -n 4         # request at least four panes
+swm open projects/example -n 3 --layout windows
+swm agent projects/example             # open the configured agent
+swm opencode projects/example          # explicitly open OpenCode
+swm sessions                           # list managed sessions
+swm attach projects/example            # attach to its shell session
+swm attach projects/example --mode pi  # attach to its pi session
+swm inspect projects/example           # show shallow directory information
+swm --help
+```
+
+`-n` / `--terminals` accepts 1–4 and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
+
+Discovery scans the configured root to a maximum depth of two and does not use a persistent cache. Valid identifiers are `.`, an allowed `domain`, or `domain/directory`. Hidden entries, path traversal, extra separators, whitespace, and control characters in identifier components are not accepted. The remote root itself may contain spaces and other special characters.
+
+`swm list --json` returns a stable, sorted array with `domain`, `name`, `relative_path`, and `remote_path` fields. `swm inspect` reports accessibility and whether first-level Compose or `.git` markers exist; it does not read their contents.
+
+## Persistent sessions
+
+SWM uses a dedicated remote tmux socket named `swm`. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
+
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. When pane layout grows to two panes, they are side by side; four panes form a 2×2 grid. A workspace that already has enough panes keeps its existing layout. If a window is too small to create the requested layout, SWM reports an error.
+
+`swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
+
+With tmux's default bindings:
 
 | Action | Keys |
 | --- | --- |
-| Detach and leave the remote processes running | Ctrl+b, then d |
-| Switch panes | Ctrl+b, then an arrow key |
-| Switch windows | Ctrl+b, then n / p |
-| List windows | Ctrl+b, then w |
+| Detach and leave processes running | `Ctrl+b`, then `d` |
+| Switch panes | `Ctrl+b`, then an arrow key |
+| Switch windows | `Ctrl+b`, then `n` or `p` |
+| List windows | `Ctrl+b`, then `w` |
 
-Re-run the same launch command after detaching or after an SSH/network interruption. You can also inspect the managed sessions from an SSH shell with `tmux -L d11-workspace list-sessions`. To end a terminal, run `exit` (or quit OpenCode); when the last pane exits, its session ends. Sessions do not survive a remote reboot, tmux server termination or deliberate closing of all their panes.
+Sessions remain on the remote tmux server after an SSH disconnect, but do not survive a remote reboot, tmux server termination, or closure of their last pane. Older tmux sockets are not searched or migrated.
 
-## Terminal UI
-
-When discovery completes, focus is on the directory list. Use the up/down arrows to select an entry, `Enter` to open its remote shell, or `Space` to start OpenCode. With the directory list focused, press `2` or `3` to open that many shell panes. Press `Tab` to switch between the list and text search. With the list focused, press `i` to show directory info, `r` to refresh, or `q` to quit; in the search field, these letters are ordinary text. Use the left/right arrows to cycle through `All` and the configured domains. Shell and OpenCode handoffs close the TUI before SSH takes over the terminal.
-
-## Security and scope
-
-Accepted identifiers are `.`, `domain`, and `domain/directory`. Absolute paths, empty components, embedded `.` or `..`, path traversal, extra separators, and control characters are rejected. Only currently discovered directories can be selected. OpenSSH receives argument lists without `shell=True`; paths in remote shell commands are safely quoted. The program does not print credentials or read `.env` files.
-
-External graphical terminal windows, Docker, deployment, backups, registries, caching, daemons, remote project Git management, and server administration are out of scope.
-
-## Tests
+## Development and tests
 
 ```bash
-pytest
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest -ra
 ```
 
-Unit tests mock OpenSSH and do not require a real server. When tmux is installed locally, integration tests use an isolated temporary socket to verify session reuse and pane/window counts; otherwise those tests are skipped. Textual rendering and interaction are also tested without connecting to SSH.
+Unit tests mock SSH. When tmux is available, integration tests use an isolated temporary socket to exercise session creation, reuse, layouts, concurrency, and attach/detach. Agent tests use temporary executables rather than real coding agents. The isolated SSH integration test starts its own loopback server and temporary credentials when its prerequisites are available; otherwise it is skipped. It does not connect to a user's server.
 
-## Repository
+A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself. See [the package verification report](docs/verifica-pacchetto-deb.md) for details and limitations.
 
-The repository is `git@github.com:eide-01/d11-workspace-manager.git`. The active development branch is `develop`; changes are merged into `main` for the Ubuntu package workflow.
+## Scope
+
+SWM is a workspace launcher, not a server administration tool. It does not manage deployments, backups, containers, remote repositories, or application data. It does not read `.env` files or store SSH credentials.

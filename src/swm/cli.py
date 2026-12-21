@@ -1,4 +1,4 @@
-"""Typer presentation layer coordinating the reusable D11 core."""
+"""Typer presentation layer coordinating the reusable SWM core."""
 
 from __future__ import annotations
 
@@ -13,11 +13,12 @@ from .config import DEFAULT_CONFIG_PATH, Config, load_config
 from .contexts import Context, parse_identifier
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
-from .launcher import launch_opencode, open_shell, require_context
+from .launcher import launch_agent, launch_opencode, open_shell, require_context
 from .inspection import inspect_context
 from .multiplexer import Layout
+from .sessions import SessionMode, attach_session, list_sessions
 
-app = typer.Typer(add_completion=False, help="Minimal SSH selector for remote D11 workspaces.")
+app = typer.Typer(add_completion=False, help="Minimal SSH selector for remote workspaces.")
 
 
 def _config(ctx: typer.Context) -> Config:
@@ -40,7 +41,7 @@ def _render_contexts(contexts: list[Context]) -> None:
         typer.echo(f"  - {context.name}")
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def callback(
     ctx: typer.Context,
     config: Annotated[Path, typer.Option("--config", help="Alternative TOML configuration file.")] = DEFAULT_CONFIG_PATH,
@@ -51,6 +52,8 @@ def callback(
         ctx.obj = {"config": None, "debug": debug}
         return
     ctx.obj = {"config": load_config(config), "debug": debug}
+    if ctx.invoked_subcommand is None:
+        tui(ctx)
 
 
 @app.command("list")
@@ -90,37 +93,89 @@ def _select_context(config: Config) -> Context | None:
 def open_context(
     ctx: typer.Context,
     identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>"),
-    terminals: int = typer.Option(1, "--terminals", "-n", min=1, max=3, help="Minimum number of remote terminals."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of remote terminals."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Open or resume a persistent remote shell workspace."""
     config = _config(ctx)
+    terminals = terminals if terminals is not None else config.default_panes
     if identifier is None:
         context = _select_context(config)
         if context is None: return
         try:
-            action = typer.prompt("1. Shell  2. OpenCode")
+            action = typer.prompt(f"1. Shell  2. {config.agent}")
         except (typer.Abort, EOFError):
             typer.echo("Selection cancelled.", err=True); return
         if action == "1": open_shell(config, context, terminals=terminals, layout=layout)
-        elif action == "2": launch_opencode(config, context, terminals=terminals, layout=layout)
+        elif action == "2": launch_agent(config, context, terminals=terminals, layout=layout)
         else: typer.echo("Invalid selection.", err=True)
         return
     parse_identifier(identifier, config.allowed_domains)
     open_shell(config, require_context(identifier, _contexts(config)), terminals=terminals, layout=layout)
 
 
+@app.command("agent")
+def agent(
+    ctx: typer.Context,
+    identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
+    layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
+) -> None:
+    """Start or resume the configured agent in remote tmux."""
+    config = _config(ctx)
+    terminals = terminals if terminals is not None else config.default_panes
+    parse_identifier(identifier, config.allowed_domains)
+    launch_agent(config, require_context(identifier, _contexts(config)), terminals=terminals, layout=layout)
+
+
 @app.command("opencode")
 def opencode(
     ctx: typer.Context,
     identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
-    terminals: int = typer.Option(1, "--terminals", "-n", min=1, max=3, help="Minimum number of terminals; additional terminals are shells."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Start or resume OpenCode in persistent remote tmux."""
     config = _config(ctx)
+    terminals = terminals if terminals is not None else config.default_panes
     parse_identifier(identifier, config.allowed_domains)
     launch_opencode(config, require_context(identifier, _contexts(config)), terminals=terminals, layout=layout)
+
+
+@app.command("sessions")
+def sessions(ctx: typer.Context) -> None:
+    """List managed remote sessions, including projects absent from discovery."""
+    try:
+        items = list_sessions(_config(ctx))
+    except WorkspaceManagerError as error:
+        if ctx.obj["debug"]:
+            raise
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    if not items:
+        typer.echo("No managed sessions.")
+        return
+    typer.echo("PROJECT\tMODE\tSTATUS")
+    for item in items:
+        typer.echo(f"{item.identifier}\t{item.mode.value}\t{'attached' if item.attached else 'detached'}")
+
+
+@app.command("attach")
+def attach(
+    ctx: typer.Context,
+    identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
+    mode: str = typer.Option("shell", "--mode", help="shell or the agent executable name."),
+) -> None:
+    """Attach to an existing managed session without creating one."""
+    try:
+        attach_session(_config(ctx), identifier, SessionMode(mode))
+    except ValueError as error:
+        raise typer.BadParameter("Use shell or a valid agent executable name.", param_hint="--mode") from error
+    except WorkspaceManagerError as error:
+        if ctx.obj["debug"]:
+            raise
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
 
 
 @app.command("inspect")
@@ -136,12 +191,20 @@ def inspect(ctx: typer.Context, identifier: str = typer.Argument(..., help="., <
 @app.command("tui")
 def tui(ctx: typer.Context) -> None:
     """Start the interactive Textual terminal interface."""
-    from .tui import WorkspaceApp
+    from .tui import AttachRequest, LaunchRequest, WorkspaceApp
 
     config = _config(ctx)
     request = WorkspaceApp(config, debug=ctx.obj["debug"]).run()
-    if request is not None:
-        request.operation(config, request.context)
+    try:
+        if isinstance(request, LaunchRequest):
+            request.operation(config, request.context)
+        elif isinstance(request, AttachRequest):
+            attach_session(config, request.identifier, request.mode)
+    except WorkspaceManagerError as error:
+        if ctx.obj["debug"]:
+            raise
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
 
 
 def main() -> None:
