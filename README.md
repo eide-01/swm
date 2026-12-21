@@ -1,0 +1,195 @@
+# SWM — SSH Workspace Manager
+
+SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. It discovers configured workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
+
+Each workspace can have a shell session and a separate session for each agent. Disconnecting SSH does not end those sessions: reconnect later and continue where you left off.
+
+## Requirements
+
+**Local machine**
+
+- Python 3.10 or later when installing from source.
+- An OpenSSH client and access to the remote host.
+- SSH authentication that works without an interactive password prompt, normally an SSH key available to `ssh-agent`. SWM's background discovery and session listing use OpenSSH in batch mode.
+
+**Remote host**
+
+- An SSH server, `tmux`, `flock`, and GNU `find`.
+- The configured agent executable, installed and available in the remote user's interactive shell. An agent is not needed for shell-only workspaces.
+- Read and execute access to the configured root and workspace directories.
+
+SWM does not store SSH passwords. Configure authentication with OpenSSH, `ssh-agent`, and optionally `~/.ssh/config`; verify access independently before using SWM:
+
+```bash
+ssh user@server-alias
+```
+
+SSH connections use encrypted keepalive probes every 30 seconds, with a limit of three unanswered probes.
+
+## Installation
+
+### Ubuntu package
+
+GitHub Actions runs tests on pull requests and builds an Ubuntu 26.04 amd64 `.deb` on pushes to `main` and manual workflow runs. Download the `swm-deb` artifact from a successful package build, then install it:
+
+```bash
+sudo apt install ./swm_0.1.0_amd64.deb
+swm --help
+```
+
+The package installs a wrapper at `/usr/bin/swm` and an isolated Python environment under `/opt/swm`. It is not published to an APT repository. To remove it:
+
+```bash
+sudo apt remove swm
+```
+
+Removing the package does not remove your personal configuration.
+
+### Install from source
+
+From the repository root, create a virtual environment and install the project:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+swm --help
+```
+
+The `swm` executable is available while that environment is active. For development, install the test dependencies with `python -m pip install -e '.[dev]'` instead.
+
+## Configuration
+
+SWM reads `~/.config/swm/config.toml` by default. From a source checkout, create an initial file **only if you do not already have one**:
+
+```bash
+mkdir -p ~/.config/swm
+cp -n config.example.toml ~/.config/swm/config.toml
+chmod 600 ~/.config/swm/config.toml
+```
+
+Edit the file to match your server and directories:
+
+```toml
+[server]
+host = "server-alias"  # IP address, hostname, or SSH alias
+user = "remote-user"
+root = "/srv"
+
+[domains]
+allowed = ["infra", "projects", "lab"]
+
+[discovery]
+exclude = ["lab/scratch"]
+
+[workspace]
+default_panes = 2
+agent = "pi"
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `server.host` | Remote hostname, IP address, or OpenSSH host alias. |
+| `server.user` | Remote SSH username. |
+| `server.root` | Absolute remote path containing the configured domains. |
+| `domains.allowed` | Non-empty list of allowed direct child directory names. |
+| `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
+| `workspace.default_panes` | Default minimum number of terminals, from 1 to 4. Defaults to `2`. |
+| `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
+
+An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
+
+Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
+
+```bash
+swm --config /path/to/config.toml
+swm --config /path/to/config.toml list
+```
+
+## Start the terminal interface
+
+```bash
+swm
+# equivalent: swm tui
+```
+
+The directory list appears on the left. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically. Search and the pane-count field sit above the work areas.
+
+| Focus | Key | Action |
+| --- | --- | --- |
+| Any list | `Tab` / `Shift+Tab` | Move between focusable controls. |
+| Directory list | Up / Down | Select a directory. |
+| Directory list | `Enter` | Open or resume its shell session. |
+| Directory list | `Space` | Open or resume its configured agent session. |
+| Directory list | `i` | Inspect the selected directory. |
+| Pane-count field | `1`–`4`, then `Enter` | Set the minimum pane count and open the selected directory's shell. |
+| Session list | `Enter` | Attach to the selected existing session. |
+| Lists | Left / Right | Cycle through all domains and the configured domains. |
+| Lists | `r` / `q` | Refresh / quit. |
+
+Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+
+Opening a workspace closes the TUI before SSH takes over the terminal. The TUI does not reopen automatically after you detach or exit; run `swm` again to return.
+
+## CLI reference
+
+```bash
+swm list                               # discover directories
+swm list --json                        # machine-readable directory list
+swm refresh                            # run discovery again
+swm open                               # choose a directory interactively
+swm open .                             # open the configured root
+swm open projects                      # open a domain
+swm open projects/example              # open a workspace
+swm open projects/example -n 4         # request at least four panes
+swm open projects/example -n 3 --layout windows
+swm agent projects/example             # open the configured agent
+swm opencode projects/example          # explicitly open OpenCode
+swm sessions                           # list managed sessions
+swm attach projects/example            # attach to its shell session
+swm attach projects/example --mode pi  # attach to its pi session
+swm inspect projects/example           # show shallow directory information
+swm --help
+```
+
+`-n` / `--terminals` accepts 1–4 and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
+
+Discovery scans the configured root to a maximum depth of two and does not use a persistent cache. Valid identifiers are `.`, an allowed `domain`, or `domain/directory`. Hidden entries, path traversal, extra separators, whitespace, and control characters in identifier components are not accepted. The remote root itself may contain spaces and other special characters.
+
+`swm list --json` returns a stable, sorted array with `domain`, `name`, `relative_path`, and `remote_path` fields. `swm inspect` reports accessibility and whether first-level Compose or `.git` markers exist; it does not read their contents.
+
+## Persistent sessions
+
+SWM uses a dedicated remote tmux socket named `swm`. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
+
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. When pane layout grows to two panes, they are side by side; four panes form a 2×2 grid. A workspace that already has enough panes keeps its existing layout. If a window is too small to create the requested layout, SWM reports an error.
+
+`swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
+
+With tmux's default bindings:
+
+| Action | Keys |
+| --- | --- |
+| Detach and leave processes running | `Ctrl+b`, then `d` |
+| Switch panes | `Ctrl+b`, then an arrow key |
+| Switch windows | `Ctrl+b`, then `n` or `p` |
+| List windows | `Ctrl+b`, then `w` |
+
+Sessions remain on the remote tmux server after an SSH disconnect, but do not survive a remote reboot, tmux server termination, or closure of their last pane. Older tmux sockets are not searched or migrated.
+
+## Development and tests
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest -ra
+```
+
+Unit tests mock SSH. When tmux is available, integration tests use an isolated temporary socket to exercise session creation, reuse, layouts, concurrency, and attach/detach. Agent tests use temporary executables rather than real coding agents. The isolated SSH integration test starts its own loopback server and temporary credentials when its prerequisites are available; otherwise it is skipped. It does not connect to a user's server.
+
+A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself. See [the package verification report](docs/verifica-pacchetto-deb.md) for details and limitations.
+
+## Scope
+
+SWM is a workspace launcher, not a server administration tool. It does not manage deployments, backups, containers, remote repositories, or application data. It does not read `.env` files or store SSH credentials.

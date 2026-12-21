@@ -1,0 +1,388 @@
+import asyncio
+
+from swm.config import Config
+from swm.contexts import Context
+from swm.inspection import ContextInspection
+from swm.launcher import launch_agent, open_shell
+from swm.tui import LaunchRequest, WorkspaceApp
+
+
+def test_tui_refresh_filter_and_inspect(monkeypatch) -> None:
+    config = Config("d11", "remote-user", "/srv/d11", ("projects", "lab"), frozenset())
+    demo = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
+    lab = Context.from_identifier("lab/idea", "/srv/d11", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            app._apply_refresh([lab, demo])
+            await asyncio.sleep(0.1)
+            assert app.query_one("#contexts").option_count == 2
+            assert app.focused is app.query_one("#contexts")
+            app.query_one("#filter").focus()
+            for key in "demo":
+                await pilot.press(key)
+            await asyncio.sleep(0.1)
+            assert app.query_one("#contexts").option_count == 1
+            assert app.focused is app.query_one("#filter")
+            monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, False)))
+            app.query_one("#contexts").focus()
+            await pilot.press("i")
+            await asyncio.sleep(0.1)
+            assert "Compose: yes" in str(app.query_one("#details-text").render())
+
+    asyncio.run(scenario())
+
+
+def test_inspection_shortcut_preserves_search_typing(monkeypatch) -> None:
+    config = Config("d11", "remote-user", "/srv", ("infra",), frozenset())
+    item = Context.from_identifier("infra", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        seen = []
+        monkeypatch.setattr(app, "_inspect", lambda context: seen.append(("inspect", context)))
+        monkeypatch.setattr(app, "action_refresh", lambda: seen.append(("refresh", None)))
+        async with app.run_test() as pilot:
+            app._apply_refresh([item])
+            seen.clear()
+            await pilot.press("i", "r", "x")
+            assert seen == [("inspect", item), ("refresh", None)]
+            assert app.query_one("#filter").value == ""
+            assert app.focused is app.query_one("#contexts")
+            app.query_one("#filter").focus()
+            await pilot.press("i", "r")
+            assert app.query_one("#filter").value == "ir"
+            assert seen == [("inspect", item), ("refresh", None)]
+            app.query_one("#session-options").focus()
+            await pilot.pause()
+            assert app.focused is app.query_one("#session-options")
+
+    asyncio.run(scenario())
+
+
+def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        for size in ((80, 24), (120, 35), (180, 50)):
+            app = WorkspaceApp(config)
+            async with app.run_test(size=size) as pilot:
+                app._apply_refresh([item])
+                app.query_one(SessionList).set_sessions([])
+                monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, True)))
+                app.action_inspect()
+                await pilot.pause()
+                domains = app.query_one("#domain-nav")
+                title = app.query_one("#directory-title")
+                sessions = app.query_one("#session-options")
+                details = app.query_one("#details")
+                assert domains.content_region.x == title.content_region.x
+                assert details.region.y >= sessions.region.bottom + 1
+                assert details.region.bottom <= app.query_one("#lists").region.bottom
+                if size[0] >= 100:
+                    assert sessions.region.x > app.query_one("#contexts").region.right
+                    assert details.region.x == sessions.region.x
+                    assert details.region.right == sessions.region.right
+                    assert details.styles.border.left[0] == sessions.styles.border.left[0]
+                    assert details.content_region.x - details.region.x == 2
+                    assert details.content_region.y - details.region.y == 2
+                    assert app.query_one("#details-text").region.bottom <= details.content_region.bottom
+                else:
+                    assert sessions.region.y > app.query_one("#contexts").region.bottom
+                assert app.query_one("#contexts").region.height >= 3
+                assert app.query_one("#status").region.bottom <= size[1] - 1
+
+    asyncio.run(scenario())
+
+
+def test_sidebar_adapts_and_details_scroll_on_small_terminal(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
+            monkeypatch.setattr(app, "_inspect", lambda context: app._apply_inspection(ContextInspection(context, True, True, True)))
+            app.action_inspect()
+            await pilot.pause()
+            assert app.query_one("#sidebar").region.x > app.query_one("#contexts").region.right
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            sessions = app.query_one("#session-options")
+            details = app.query_one("#details")
+            assert sessions.region.y >= app.query_one("#contexts").region.bottom
+            assert sessions.region.height >= 3
+            assert details.region.y > sessions.region.bottom
+            assert details.region.bottom <= app.query_one("#lists").region.bottom
+            details.focus()
+            await pilot.press("end")
+            await pilot.pause()
+            assert details.scroll_y > 0
+            await pilot.resize_terminal(120, 35)
+            await pilot.pause()
+            assert app.query_one("#sidebar").region.x > app.query_one("#contexts").region.right
+
+    asyncio.run(scenario())
+
+
+def test_tui_handoff_exits_with_selected_launch_request(monkeypatch) -> None:
+    config = Config("d11", "remote-user", "/srv/d11", ("projects",), frozenset())
+    context = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
+    app = WorkspaceApp(config)
+    seen = {}
+    monkeypatch.setattr(app, "exit", lambda result=None: seen.setdefault("result", result))
+
+    app._handoff(context, open_shell)
+
+    assert seen["result"] == LaunchRequest(context, open_shell)
+
+
+def test_tui_launch_actions_handoff_without_confirmation(monkeypatch) -> None:
+    config = Config("d11", "remote-user", "/srv/d11", ("projects",), frozenset())
+    context = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
+    app = WorkspaceApp(config)
+    app.selected = context
+    seen = []
+    monkeypatch.setattr(app, "_handoff", lambda selected, operation: seen.append((selected, operation)))
+
+    app.action_open_shell()
+    app.action_launch_agent()
+
+    assert [op.func for _, op in seen] == [open_shell, launch_agent]
+    assert all(op.keywords == {"terminals": 2} for _, op in seen)
+
+
+def test_tui_search_cursor_and_launch_keys_respect_focus(monkeypatch) -> None:
+    config = Config("d11", "remote-user", "/srv/d11", ("projects", "lab"), frozenset())
+    demo = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
+    idea = Context.from_identifier("lab/idea", "/srv/d11", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        seen = []
+        monkeypatch.setattr(app, "_handoff", lambda selected, operation: seen.append((selected, operation)))
+        async with app.run_test() as pilot:
+            app._apply_refresh([idea, demo])
+            app.query_one("#filter").focus()
+            await pilot.press("d")
+            assert app.focused is app.query_one("#filter")
+            await pilot.press("left", "right", "enter", "space")
+            assert app._active_domain == "All"
+            assert app.query_one("#filter").value == "d "
+            assert seen == []
+            app.query_one("#contexts").focus()
+            await pilot.press("right")
+            assert app._active_domain == "projects"
+            assert app.query_one("#contexts").option_count == 1
+            await pilot.press("enter")
+            assert len(seen) == 1 and seen[0][0] == demo
+            assert seen[0][1].func is open_shell and seen[0][1].keywords == {"terminals": 2}
+
+    asyncio.run(scenario())
+
+
+def test_terminal_input_controls_launch_and_rejects_invalid(monkeypatch):
+    from functools import partial
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+    async def scenario():
+        app = WorkspaceApp(config)
+        seen = []
+        monkeypatch.setattr(app, "_handoff", lambda selected, op: seen.append((selected, op)))
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            count = app.query_one("#terminals")
+            assert count.value == "2"
+            await pilot.press("enter")
+            assert isinstance(seen[-1][1], partial)
+            assert seen[-1][1].keywords == {"terminals": 2}
+            count.value = "4"
+            count.focus()
+            await pilot.press("enter")
+            assert seen[-1][1].func is open_shell
+            assert seen[-1][1].keywords == {"terminals": 4}
+            app.query_one("#contexts").focus()
+            await pilot.press("space")
+            assert seen[-1][1].func is launch_agent
+            assert seen[-1][1].keywords == {"terminals": 4}
+            count.value = "5"
+            app.query_one("#contexts").focus()
+            await pilot.press("enter")
+            assert len(seen) == 3
+            assert app.focused is count
+            assert "1 to 4" in str(app.query_one("#status").render())
+            await pilot.press("enter")
+            assert len(seen) == 3
+            assert app.focused is count
+            count.value = "3"
+            await pilot.press("enter")
+            assert seen[-1][1].keywords == {"terminals": 3}
+    asyncio.run(scenario())
+
+
+def test_session_attach_not_in_discovery(monkeypatch):
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui import AttachRequest
+    from swm.tui_sessions import SessionList
+
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        seen = []
+        async with app.run_test() as pilot:
+            monkeypatch.setattr(app, "exit", lambda result=None: seen.append(result))
+            app._apply_refresh([])
+            app.query_one(SessionList).set_sessions([
+                SessionInfo("projects/gone", SessionMode.OPENCODE, False),
+                SessionInfo("projects/gone", SessionMode.SHELL, True),
+            ])
+            app.query_one("#session-options").focus()
+            await pilot.press("enter")
+            assert seen == [AttachRequest("projects/gone", SessionMode.OPENCODE)]
+            await pilot.press("down", "enter")
+            assert seen[-1] == AttachRequest("projects/gone", SessionMode.SHELL)
+
+    asyncio.run(scenario())
+
+
+
+def test_refresh_independent_errors(monkeypatch):
+    from swm.errors import DiscoveryError, SSHError
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+    import swm.tui as tui
+
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    def fail_discovery(_):
+        raise DiscoveryError("discovery failed")
+    def fail_sessions(_):
+        raise SSHError("sessions failed")
+    monkeypatch.setattr(tui, "discover_contexts", fail_discovery)
+    monkeypatch.setattr(tui, "list_sessions", lambda _: [SessionInfo("projects/gone", SessionMode.SHELL, False)])
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            await pilot.pause(0.2)
+            assert "discovery failed" in str(app.query_one("#status").render())
+            assert app.query_one("#session-options").option_count == 1
+            monkeypatch.setattr(tui, "discover_contexts", lambda _: [item])
+            monkeypatch.setattr(tui, "list_sessions", fail_sessions)
+            app.action_refresh()
+            await pilot.pause(0.2)
+            assert app.contexts == [item]
+            assert "sessions failed" in str(app.query_one("#session-status").render())
+            assert app.query_one("#session-options").option_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_refresh_drops_stale_results(monkeypatch):
+    import threading
+    import swm.tui as tui
+
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    old = Context.from_identifier("projects/old", "/srv", config.allowed_domains)
+    new = Context.from_identifier("projects/new", "/srv", config.allowed_domains)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    def discovery(_):
+        calls.append(1)
+        if len(calls) == 1:
+            started.set()
+            release.wait(3)
+            return [old]
+        return [new]
+    monkeypatch.setattr(tui, "discover_contexts", discovery)
+    monkeypatch.setattr(tui, "list_sessions", lambda _: [])
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            assert await asyncio.to_thread(started.wait, 2)
+            app.action_refresh()
+            await pilot.pause(0.2)
+            assert app.contexts == [new]
+            release.set()
+            await pilot.pause(0.2)
+            assert app.contexts == [new]
+    try:
+        asyncio.run(scenario())
+    finally:
+        release.set()
+
+
+def test_inspection_does_not_cancel_session_refresh(monkeypatch):
+    import threading
+    import swm.tui as tui
+    from swm.sessions import SessionInfo, SessionMode
+
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    started, release = threading.Event(), threading.Event()
+
+    def list_blocked(_):
+        started.set()
+        release.wait(3)
+        return [SessionInfo(item.identifier, SessionMode.SHELL, False)]
+
+    monkeypatch.setattr(tui, "discover_contexts", lambda _: [item])
+    monkeypatch.setattr(tui, "list_sessions", list_blocked)
+    monkeypatch.setattr(tui, "inspect_context", lambda *_: ContextInspection(item, True, False, False))
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            assert await asyncio.to_thread(started.wait, 2)
+            await pilot.pause(0.1)
+            await pilot.press("i")
+            await pilot.pause(0.1)
+            release.set()
+            await pilot.pause(0.2)
+            assert app.query_one("#session-options").option_count == 1
+    try:
+        asyncio.run(scenario())
+    finally:
+        release.set()
+
+
+def test_inspection_error_dialog(monkeypatch):
+    from swm.errors import SSHError
+    from swm.tui import MessageScreen
+    import swm.tui as tui
+
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+    def fail(*_):
+        raise SSHError("inspection failed")
+    monkeypatch.setattr(tui, "inspect_context", fail)
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            app._apply_refresh([item])
+            await pilot.press("i")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, MessageScreen)
+            assert app.screen.message == "inspection failed"
+            await pilot.press("enter")
+            assert not isinstance(app.screen, MessageScreen)
+    asyncio.run(scenario())

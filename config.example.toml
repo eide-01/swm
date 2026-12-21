@@ -1,0 +1,14 @@
+[server]
+host = "server-alias"
+user = "remote-user"
+root = "/srv"
+
+[domains]
+allowed = ["infra", "projects", "lab"]
+
+[discovery]
+exclude = []
+
+[workspace]
+default_panes = 2
+agent = "pi" # pi, opencode, codex, or claude

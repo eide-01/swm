@@ -1,0 +1,88 @@
+"""Loading and validation of local TOML configuration."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+import re
+from typing import Any
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 on Ubuntu 22.04
+    import tomli as tomllib  # type: ignore[no-redef]
+
+from .contexts import parse_identifier
+from .errors import ConfigurationError, InvalidContextError
+
+DEFAULT_CONFIG_PATH = Path.home() / ".config" / "swm" / "config.toml"
+AGENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}\Z")
+
+
+def valid_agent(value: object) -> bool:
+    """Only a single executable name, never a path, option or shell fragment."""
+    return isinstance(value, str) and value != "shell" and bool(AGENT_NAME.fullmatch(value))
+
+
+@dataclass(frozen=True)
+class Config:
+    host: str
+    user: str
+    root: str
+    allowed_domains: tuple[str, ...]
+    excluded: frozenset[str]
+    default_panes: int = 2
+    agent: str = "pi"
+
+
+def _string(data: dict[str, Any], key: str, section: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip() or any(ord(char) < 32 for char in value):
+        raise ConfigurationError(f"Invalid configuration: {section}.{key} is required.")
+    return value.strip()
+
+
+def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
+    """Read and validate one TOML configuration file without creating it."""
+    try:
+        with path.open("rb") as stream:
+            raw = tomllib.load(stream)
+    except FileNotFoundError as error:
+        raise ConfigurationError(f"Configuration file not found: {path}") from error
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise ConfigurationError(f"Unable to read configuration: {error}") from error
+    server = raw.get("server")
+    domains = raw.get("domains")
+    discovery = raw.get("discovery", {})
+    if not isinstance(server, dict) or not isinstance(domains, dict) or not isinstance(discovery, dict):
+        raise ConfigurationError("Invalid configuration: server, domains, and discovery sections are required.")
+    host, user, root = _string(server, "host", "server"), _string(server, "user", "server"), _string(server, "root", "server")
+    if not PurePosixPath(root).is_absolute():
+        raise ConfigurationError("Invalid configuration: server.root must be an absolute path.")
+    allowed = domains.get("allowed")
+    if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed):
+        raise ConfigurationError("Invalid configuration: domains.allowed cannot be empty.")
+    allowed_domains = tuple(item.strip() for item in allowed)
+    if len(set(allowed_domains)) != len(allowed_domains) or any(not item or "/" in item or "\\" in item or item in {".", ".."} for item in allowed_domains):
+        raise ConfigurationError("Invalid configuration: allowed domains are invalid.")
+    excluded_raw = discovery.get("exclude", [])
+    if not isinstance(excluded_raw, list) or not all(isinstance(item, str) for item in excluded_raw):
+        raise ConfigurationError("Invalid configuration: discovery.exclude must be a list.")
+    try:
+        for item in excluded_raw:
+            domain, name = parse_identifier(item, allowed_domains)
+            if not domain or item == domain:
+                raise InvalidContextError("Exclusions must use the form <domain>/<context>.")
+        excluded = frozenset(excluded_raw)
+    except InvalidContextError as error:
+        raise ConfigurationError(f"Invalid configuration: discovery.exclude: {error}") from error
+    workspace = raw.get("workspace", {})
+    if not isinstance(workspace, dict):
+        raise ConfigurationError("Invalid configuration: workspace must be a table.")
+    default_panes = workspace.get("default_panes", 2)
+    if type(default_panes) is not int or not 1 <= default_panes <= 4:
+        raise ConfigurationError("Invalid configuration: workspace.default_panes must be an integer from 1 to 4.")
+    agent = workspace.get("agent", "pi")
+    if not valid_agent(agent):
+        raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")
+    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent)
