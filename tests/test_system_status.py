@@ -47,6 +47,23 @@ def test_status_tui_events_and_narrow_fallback(monkeypatch):
             app.action_system_events()
             await pilot.pause()
             assert "[red]literal[/red]" in str(app.screen.query_one("#events-text").render())
+            for size in ((120, 35), (80, 24), (40, 15)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                footer = app.screen.query_one("#events-footer")
+                assert footer.region.bottom == app.screen.region.bottom
+                dialog = app.screen.query_one("#events-dialog")
+                heading = dialog.query_one(".box-title")
+                body = dialog.query_one("#events-body")
+                scroll = dialog.query_one("#events-scroll")
+                assert dialog.has_class("framed-dialog") and dialog.has_class("box-modal")
+                assert heading.region.width == dialog.content_region.width
+                assert heading.styles.background == dialog.styles.border.left[1]
+                assert body.content_region.x == heading.region.x + 1
+                assert scroll.region.height >= 1
+                assert dialog.region.bottom <= footer.region.y
+                assert any("Close" in child.render().plain for child in footer.children)
+                assert "Esc  Close" not in str(app.screen.query_one("#events-dialog").render())
             await pilot.press("escape")
             await pilot.resize_terminal(80, 24)
             app.action_system_summary()

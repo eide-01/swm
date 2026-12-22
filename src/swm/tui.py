@@ -296,12 +296,13 @@ class EventsScreen(ModalScreen[None]):
             body = "No visible error or critical events in the last 24 hours."
         else:
             body = "\n".join(self.events)
-        with Vertical(classes="dialog box-modal", id="events-dialog"):
-            yield Label(f"Critical events · {self.source}", classes="dialog-title")
-            yield Static("Last 24 hours · error and above · latest 100 visible entries", markup=False)
-            with VerticalScroll(id="events-scroll"):
-                yield Static(body, markup=False, id="events-text")
-            yield Static("Esc  Close", markup=False)
+        with Vertical(classes="dialog box-modal framed-dialog", id="events-dialog"):
+            yield Label(f"Critical events · {self.source}", classes="box-title", markup=False)
+            with Vertical(classes="dialog-body", id="events-body"):
+                yield Static("Last 24 hours · error and above · latest 100 visible entries", markup=False, id="events-description")
+                with VerticalScroll(id="events-scroll"):
+                    yield Static(body, markup=False, id="events-text")
+        yield Footer(id="events-footer", show_command_palette=False)
 
     def action_close(self) -> None:
         self.dismiss(None)
@@ -468,7 +469,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #main.compact #status { margin-bottom: 0; }
     ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
     #events-dialog { height: 80%; }
-    #events-scroll { height: 1fr; margin: 1 0; }
+    #events-body { height: 1fr; }
+    #events-description { height: auto; }
+    #events-scroll { height: 1fr; min-height: 1; margin: 1 0 0 0; }
     #events-text { height: auto; }
     #path-error { height: auto; color: #ff9a9a; }
     .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 1; }
@@ -479,7 +482,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #path-source > SelectOverlay:focus { background-tint: transparent; }
     #path-source SelectCurrent .arrow { color: #a9bfce; }
     #path-input { padding: 0 1; }
-    #path-footer, #server-modal-footer, #commands-footer, #summary-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    #path-footer, #server-modal-footer, #commands-footer, #summary-footer, #events-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
     PathScreen.compact .dialog-body { padding: 0 1; }
     PathScreen.compact #path-source { margin-bottom: 0; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; }
