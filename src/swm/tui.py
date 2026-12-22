@@ -9,6 +9,7 @@ from functools import partial
 from datetime import datetime
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import time
@@ -21,6 +22,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Select, Static
 from rich.markup import escape
+from rich.text import Text
 
 from .config import DEFAULT_CONFIG_PATH, Config, load_configs
 from .contexts import Context
@@ -50,6 +52,49 @@ class AttachRequest:
     identifier: str
     mode: SessionMode
     config: Config | None = None
+
+
+def format_system_overview(source: str, status: SystemStatus, updated: str, checks_updated: str, *, stale: bool = False, checks_stale: bool = False) -> Text:
+    """Present collected values literally, without inferring system health."""
+    output = Text()
+
+    def line(label: str, value: str, style: str = "bold #e9eef5") -> None:
+        output.append(f"{label:<8}", style="#a9bfce")
+        output.append(value, style=style)
+        output.append("\n")
+
+    def section(title: str) -> None:
+        output.append(f"\n{title}\n", style="bold #70d6c4")
+
+    output.append(source, style="bold #e9eef5")
+    output.append(f"  ·  {updated or 'Unavailable'}", style="#a9bfce")
+    if stale:
+        output.append("  ·  stale", style="bold #ffbd66")
+    output.append("\n")
+    section("COMPUTE")
+    output.append(f"{'CPU':<8}", style="#a9bfce")
+    output.append(status.cpu, style="bold #e9eef5")
+    match = re.fullmatch(r"(\d{1,3}(?:\.\d+)?)%", status.cpu.strip())
+    if match and 0 <= float(match.group(1)) <= 100:
+        filled = round(float(match.group(1)) * 8 / 100)
+        output.append("  ")
+        output.append("■" * filled, style="#70d6c4")
+        output.append("·" * (8 - filled), style="#7894a3")
+    output.append("\n")
+    line("Load", status.load)
+    section("CAPACITY")
+    line("RAM", status.memory)
+    line("Disk", status.storage)
+    section("SYSTEM")
+    line("Uptime", status.uptime)
+    line("Updates", status.updates)
+    events = "Unavailable" if status.events is None else str(len(status.events)) + ("+" if len(status.events) >= 100 else "")
+    events_style = "#a9bfce" if status.events is None else "bold #ffbd66" if status.events else "bold #e9eef5"
+    line("Errors", f"{events} / 24h  [e]", events_style)
+    output.append(f"\nChecks  {checks_updated or 'Unavailable'}", style="#a9bfce")
+    if checks_stale:
+        output.append("  ·  stale", style="bold #ffbd66")
+    return output
 
 
 class ServerScreen(ModalScreen[str | None]):
@@ -276,6 +321,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #directory-panel { width: 1fr; height: 1fr; }
     #sidebar { width: 30%; min-width: 35; height: 1fr; margin-left: 2; }
     #system-overview { width: 25%; min-width: 27; height: 1fr; margin-left: 2; }
+    #system-overview-scroll { height: 1fr; overflow-y: auto; }
     #system-overview-content { height: auto; padding: 1 1; color: #dce5ef; }
     #lists.narrow { layout: vertical; }
     #lists.narrow #system-overview { display: none; }
@@ -308,7 +354,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #events-scroll { height: 1fr; margin: 1 0; }
     #events-text { height: auto; }
     #path-error { height: auto; color: #ff9a9a; }
-    .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 2; }
+    .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 0; }
     #path-source { margin-bottom: 1; }
     #path-source > SelectCurrent { border: tall #456174; background: #101923; color: #e9eef5; padding: 0 1; }
     #path-source:focus > SelectCurrent { border: tall #70d6c4; background-tint: transparent; }
@@ -403,7 +449,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                             yield Static("", id="details-text")
                 with Vertical(id="system-overview", classes="box-info"):
                     yield Static("SYSTEM STATUS", id="system-overview-title", classes="box-title")
-                    yield Static("Loading…", id="system-overview-content", markup=False)
+                    with VerticalScroll(id="system-overview-scroll"):
+                        yield Static("Loading…", id="system-overview-content", markup=False)
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
             yield Footer(show_command_palette=False)
@@ -653,15 +700,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if status is None:
             self.query_one("#system-overview-content", Static).update(f"{source}\nStatus unavailable\nPress r to retry")
             return
-        events = "Unavailable" if status.events is None else str(len(status.events)) + ("+" if len(status.events) >= 100 else "")
         self.query_one("#system-overview-content", Static).update(
-            f"{source} · {self._system_updated}{' · stale' if stale else ''}\n"
-            f"CPU {status.cpu}  Load {status.load}\n"
-            f"RAM {status.memory}  Disk {status.storage}\n"
-            f"Uptime {status.uptime}\n"
-            f"Updates {status.updates}\n"
-            f"Checks {self._system_slow_updated}{' · stale' if self._system_slow_stale else ''}\n"
-            f"Errors 24h {events}  [e details]"
+            format_system_overview(source, status, self._system_updated, self._system_slow_updated, stale=stale, checks_stale=self._system_slow_stale)
         )
 
     def action_system_summary(self) -> None:

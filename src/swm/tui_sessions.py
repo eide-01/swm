@@ -11,6 +11,17 @@ from textual.widgets import OptionList, Static
 from .sessions import SessionInfo
 
 
+def format_session(session: SessionInfo) -> Text:
+    """Keep the identifier literal while distinguishing mode and attachment."""
+    text = Text()
+    text.append(session.identifier, style="bold #f4f8fc")
+    text.append("  ·  ", style="not bold #7894a3")
+    text.append(session.mode.value, style="not bold #b7c8d8")
+    text.append("  ·  ", style="not bold #7894a3")
+    text.append("attached" if session.attached else "detached", style="not bold #70d6c4" if session.attached else "not bold #b7c8d8")
+    return text
+
+
 class SessionList(Vertical):
     """Present supplied session data; fetching and attaching belong to the caller."""
 
@@ -66,11 +77,7 @@ class SessionList(Vertical):
         options = self.query_one(OptionList)
         options.clear_options()
         # Text is literal, so user-controlled identifiers cannot inject Rich markup.
-        options.add_options(
-            Text(f"{session.identifier}  ·  {session.mode.value}  ·  "
-                 f"{'attached' if session.attached else 'detached'}")
-            for session in self._sessions
-        )
+        options.add_options(format_session(session) for session in self._sessions)
         if self._sessions:
             options.highlighted = 0
         count = len(self._sessions)

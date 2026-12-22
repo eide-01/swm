@@ -37,7 +37,12 @@ def test_sessions_render_modes_states_and_literal_identifiers() -> None:
             assert isinstance(first, Text)
             assert first.plain == "missing/[bold]demo[/bold]  ·  shell  ·  attached"
             assert second.plain == "lab/other  ·  opencode  ·  detached"
-            assert not first.spans
+            assert len(first.spans) == 5
+            assert first.spans[0].start == 0 and first.spans[0].end == len(sessions[0].identifier)
+            assert first.spans[0].style == 'bold #f4f8fc'
+            assert first.spans[2].style == 'not bold #b7c8d8'
+            assert first.spans[4].style == 'not bold #70d6c4'
+            assert second.spans[4].style == 'not bold #b7c8d8'
     asyncio.run(scenario())
 
 
