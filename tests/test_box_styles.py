@@ -70,7 +70,7 @@ def test_box_roles_share_surface_and_keep_interaction_states(monkeypatch):
             fields = app.screen.query('.field-label')
             select = app.screen.query_one('SelectCurrent')
             path = app.screen.query_one('#path-input')
-            assert fields[0].content_region.x == fields[1].content_region.x == select.region.x == path.region.x
+            assert fields[0].content_region.x == fields[1].content_region.x == select.region.x + 1 == path.region.x + 1
             assert select.content_region.x == path.content_region.x
             assert select.region.right == path.region.right
 

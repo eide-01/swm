@@ -354,7 +354,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #events-scroll { height: 1fr; margin: 1 0; }
     #events-text { height: auto; }
     #path-error { height: auto; color: #ff9a9a; }
-    .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 0; }
+    .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 1; }
     #path-source { margin-bottom: 1; }
     #path-source > SelectCurrent { border: tall #456174; background: #101923; color: #e9eef5; padding: 0 1; }
     #path-source:focus > SelectCurrent { border: tall #70d6c4; background-tint: transparent; }
