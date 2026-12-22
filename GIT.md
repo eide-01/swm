@@ -2,7 +2,7 @@
 
 ## Migration status
 
-The single-branch workflow described below is being introduced by the open pull request from `develop` to `main`. Until that pull request is merged, the workflows on `main` remain the previous ones. `develop` is retained during the transition; do not delete it until the merge and release process have been verified. GitHub Release publication has not yet been exercised end to end.
+The CI and release workflows are on `main`. `develop` is retained during the transition until the release process has been verified. GitHub Release publication has not yet been exercised end to end.
 
 ## Branching and pull requests
 
