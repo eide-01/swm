@@ -1,28 +1,41 @@
 # SWM terminal interface
 
-## Direction
+## Overview
 
-An operational workspace, not a dashboard: navigation and active work occupy the terminal, while directory metadata appears only on request. The screen uses the full terminal without trying to change the terminal emulator's window state.
+SWM is an operational, keyboard-first terminal workspace rather than a decorative dashboard. Preserve the existing Textual interface: active work and navigation lead; directory metadata is available on request. The application uses the available terminal area without changing the terminal emulator's window state.
+
+## Colors
+
+Use the established dark navy surface (`#101923`), pale foreground (`#e9eef5`), muted blue border and heading (`#456174`), mint focus accent (`#70d6c4`) and dark blue selected row (`#1a3142`). Color communicates focus and selection; do not tint an entire list background when it gains focus.
+
+## Typography
+
+The terminal controls the font and cell size. Use weight and color for hierarchy rather than assuming a particular font or pixel size. Box titles and selected rows are bold. In the terminals stepper the numeric value is bold, while the minus and plus controls are regular weight. Keep labels and shortcuts readable without relying solely on color.
 
 ## Layout
 
-In wide terminals, the left column groups search, pane count, domain filters, and the directory list. A right sidebar starts alongside those controls and contains managed sessions and, on request, a padded scrollable inspection panel. Under 100 columns the areas stack vertically. Both lists remain independently navigable. A status line and keyboard footer provide feedback.
+- At 100 columns and above, the directory column contains search, the terminals stepper, domain navigation and directories. A sidebar contains sessions and optional directory information; System Status occupies a separate column.
+- Below 100 columns, these sections stack in a single vertically scrollable area. Directory and session lists and information panels grow with their content instead of creating nested vertical scroll areas. System Status remains in the stack and focus cycle. The highlighted row and focused section must be brought into view.
+- The status line and keyboard footer provide feedback. Preserve the existing header and footer treatment, including on narrow terminals.
+- Use whole terminal cells for margins and padding. Preserve breathing room between independent sections and inside information panels; do not collapse spacing merely because the terminal is narrow.
+- Long directory headings truncate rather than displacing adjacent content. Check short terminals, long lists, empty states, open details and resize transitions.
 
-## Interaction
+## Shapes
 
-Focus, selection, and session state must remain legible with a keyboard. Search and pane-count fields retain ordinary text editing. Directory actions use the selected positive pane count, initially the configured default (2 unless overridden); the bordered pane control supports direct editing and increment/decrement buttons. Session attach never changes the layout. Discovery and session refreshes are independent. Errors identify the failing operation.
+Use flat rectangular terminal panels and the established borders; hierarchy comes from title bars, focus, selection and spacing rather than shadows or decorative chrome.
 
-## Visual system
+## Components
 
-Use a dark navy terminal ground with pale text and a restrained mint accent. Avoid decorative chrome and reserve space for actual projects and sessions.
+- **Inputs (`.box-input`):** muted border; mint border when focused. The search field and terminals stepper share this treatment. The stepper supports direct numeric input and increment/decrement controls.
+- **Selection boxes (`.box-selection`):** muted title and border at rest; mint title and border for the active selection area. Use a dark blue highlighted row with pale bold text.
+- **Information boxes (`.box-info`):** the same surface and neutral title treatment. Directory Info is non-interactive; System Status is focusable and exposes its error shortcut when focused.
+- **Dialogs (`.box-modal`):** shared dark surface, mint border and consistent content inset. Preserve existing modal keyboard behavior, and suspend workspace focus styling while a modal is active.
+- **Shortcut bars:** display context-appropriate actions and preserve wrapping at narrow widths. Search and terminals inputs retain normal text editing behavior.
 
-### Box roles
+## Do's and Don'ts
 
-All four roles use the same `#101923` surface and pale text. Textual CSS classes define the reusable treatment:
-
-- `.box-input`: editable controls; a muted border becomes mint on focus. The terminals stepper shares the treatment with search.
-- `.box-selection`: directory and session lists; `.box-title` matches the muted blue border. The focused list changes its heading and border to mint, while its highlighted row uses a dark blue selection. Focus does not tint the list background.
-- `.box-info`: read-only directory and system information; the same border, surface, and muted heading as an unfocused selection box. System Status is selectable, uses the selection focus treatment, and exposes its error shortcut when focused; directory information remains non-interactive.
-- `.box-modal`: temporary dialogs use the shared surface and a mint border. Source, path, errors, and keyboard-shortcuts dialogs use a full-width mint `.box-title` matching the border; their contents share a consistent inset. Textual's built-in command palette receives matching colors, a bounded width, and a single input border through scoped selectors because its internal widgets are framework-owned.
-
-Headings and body spacing remain compact and use whole terminal cells. Long directory headings truncate rather than displace adjacent content. Below 100 columns the main panels stack in a single vertically scrollable area. Directory and session lists and information panels grow with their content, without nested vertical scrolling; keyboard focus and the selected list row remain visible. System Status stays in the stack and Tab cycle, and its modal remains available with access to errors. Modal controls retain their keyboard behavior.
+- Do keep focus, selection and session attachment states distinguishable and keyboard-accessible.
+- Do test desktop and narrow layouts, including resizing between them.
+- Do preserve the shared visual treatment and spacing when extending existing components.
+- Don't hide essential information solely to make the narrow layout fit on one screen.
+- Don't assume terminal colors, Unicode rendering or terminal size are identical for every user.

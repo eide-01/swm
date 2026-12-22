@@ -1,6 +1,6 @@
 # SWM — SSH Workspace Manager
 
-SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. Configure multiple servers and work with one active server at a time. SWM discovers workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
+SWM is a keyboard-first terminal interface and CLI for working in local or SSH-accessible directories. Configure multiple sources and work with one active source at a time. SWM discovers workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the selected source.
 
 Each workspace can have a shell session and a separate session for each agent. Disconnecting SSH does not end those sessions: reconnect later and continue where you left off.
 
@@ -30,7 +30,7 @@ SSH connections use encrypted keepalive probes every 30 seconds, with a limit of
 
 ### Ubuntu package
 
-Download the `.deb` and `SHA256SUMS` from a GitHub Release. Packages are built for Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
+When a release with a `.deb` is available, download it and `SHA256SUMS` from the GitHub Release. The release workflow is being introduced and publication has not yet been verified end to end; see [GIT.md](GIT.md). Packages target Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
 
 ```bash
 sha256sum --check SHA256SUMS
@@ -114,8 +114,8 @@ exclude = ["projects/archive"]
 
 [servers.lab]
 host = "lab-alias"
-user = "miche"
-root = "/home/miche/work"
+user = "example-user"
+root = "/home/example-user/work"
 domains = ["projects", "experiments"]
 
 [workspace]
@@ -135,18 +135,18 @@ A named source can also use local directories without SSH:
 ```toml
 [servers.local]
 type = "local"
-root = "/home/miche"
+root = "/home/example-user"
 domains = ["projects"]
 ```
 
-This discovers directories under `/home/miche/projects` and runs commands and managed tmux sessions on the local machine. Install `tmux` locally, along with any agent you want to launch. Local sources do not require `host` or `user`; SSH sources default to `type = "ssh"` and keep their existing configuration. Select the source with `swm --server local` or from the TUI selector.
+This discovers directories under `/home/example-user/projects` and runs commands and managed tmux sessions on the local machine. Install `tmux` locally, along with any agent you want to launch. Local sources do not require `host` or `user`; SSH sources default to `type = "ssh"` and keep their existing configuration. Select the source with `swm --server local` or from the TUI selector.
 
 When project directories are direct children of the root rather than inside domains, set `project_depth = 0` on the source:
 
 ```toml
 [servers.local-projects]
 type = "local"
-root = "/home/miche/Projects"
+root = "/home/example-user/projects"
 project_depth = 0
 exclude = []
 ```
@@ -273,16 +273,7 @@ Unit tests mock SSH. When tmux is available, integration tests use an isolated t
 
 ### CI and releases
 
-Use a short-lived branch and a pull request into `main`. GitHub Actions runs the CI tests on pull requests to `main` and again on pushes to `main`. A normal merge does not publish a release.
-
-To release a new stable version:
-
-1. Update `project.version` in `pyproject.toml` on a branch, open a pull request, and merge it after CI passes. Do not reuse a published version.
-2. On the exact release commit in `main`, create and push a matching tag: `git tag vX.Y.Z` followed by `git push origin vX.Y.Z`. Use the real three-part version, for example `v0.2.0`.
-3. Check the Release workflow and the resulting GitHub Release. It validates the tag against `pyproject.toml`, checks that the commit is in `main`, runs tests, builds and smoke-tests the `.deb`, and publishes it with `SHA256SUMS` and generated release notes.
-4. Review the release notes and add compatibility or upgrade details as needed.
-
-A failed validation, test, build, or smoke test prevents publication. Published release tags should not be moved or reused; publish a new version to fix a released package. If a workflow fails before publication, investigate before retrying it. GitHub may retain workflow artifacts for seven days; the release attachments are the distribution files.
+See [GIT.md](GIT.md) for the transition to a single stable branch, pull requests, CI, tag validation, package publication and current verification status.
 
 ## Scope
 
