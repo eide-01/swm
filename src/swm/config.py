@@ -43,8 +43,28 @@ def _string(data: dict[str, Any], key: str, section: str) -> str:
     return value.strip()
 
 
+@dataclass(frozen=True)
+class ServerConfigs:
+    """Validated named servers and the name selected by default."""
+
+    servers: dict[str, Config]
+    default_server: str
+
+    def select(self, name: str | None = None) -> Config:
+        selected = self.default_server if name is None else name
+        try:
+            return self.servers[selected]
+        except KeyError as error:
+            raise ConfigurationError(f"Unknown server: {selected}") from error
+
+
 def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
-    """Read and validate one TOML configuration file without creating it."""
+    """Read the default server, preserving the original single-server API."""
+    return load_configs(path).select()
+
+
+def load_configs(path: Path = DEFAULT_CONFIG_PATH) -> ServerConfigs:
+    """Read and validate all configured servers without creating a file."""
     try:
         with path.open("rb") as stream:
             raw = tomllib.load(stream)
@@ -52,6 +72,38 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
         raise ConfigurationError(f"Configuration file not found: {path}") from error
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise ConfigurationError(f"Unable to read configuration: {error}") from error
+    named = raw.get("servers")
+    legacy = raw.get("server")
+    if named is not None and legacy is not None:
+        raise ConfigurationError("Invalid configuration: use either server or servers, not both.")
+    if named is None:
+        if not isinstance(legacy, dict):
+            raise ConfigurationError("Invalid configuration: server or servers section is required.")
+        servers = {"default": _parse_config(raw)}
+    else:
+        if not isinstance(named, dict) or not named:
+            raise ConfigurationError("Invalid configuration: servers must be a non-empty table.")
+        servers = {}
+        for name, server in named.items():
+            if not isinstance(name, str) or not name.strip() or name != name.strip() or any(ord(char) < 32 for char in name):
+                raise ConfigurationError("Invalid configuration: server name is invalid.")
+            if not isinstance(server, dict):
+                raise ConfigurationError(f"Invalid configuration: servers.{name} must be a table.")
+            effective = {"server": server}
+            for section in ("domains", "discovery", "workspace"):
+                base = raw.get(section, {})
+                override = server.get(section, {})
+                if not isinstance(base, dict) or not isinstance(override, dict):
+                    raise ConfigurationError(f"Invalid configuration: {section} must be a table.")
+                effective[section] = {**base, **override}
+            servers[name] = _parse_config(effective)
+    default = raw.get("default_server", next(iter(servers)))
+    if not isinstance(default, str) or default not in servers:
+        raise ConfigurationError("Invalid configuration: default_server must name a configured server.")
+    return ServerConfigs(servers, default)
+
+
+def _parse_config(raw: dict[str, Any]) -> Config:
     server = raw.get("server")
     domains = raw.get("domains")
     discovery = raw.get("discovery", {})

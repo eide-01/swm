@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from swm.config import load_config
+from swm.config import load_config, load_configs
 from swm.errors import ConfigurationError
 
 
@@ -88,6 +88,72 @@ def test_invalid_configuration_fails(tmp_path: Path, content: str) -> None:
     file.write_text(content)
     with pytest.raises(ConfigurationError):
         load_config(file)
+
+
+def test_named_servers_inherit_and_override_sections(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('''default_server = "work"
+[domains]
+allowed = ["lab", "projects"]
+[discovery]
+exclude = ["lab/scratch"]
+[workspace]
+default_panes = 3
+pane_rows = 4
+agent = "pi"
+[servers.home]
+host = "home"
+user = "alice"
+root = "/home/alice/"
+[servers.work]
+host = "work"
+user = "bob"
+root = "/srv"
+[servers.work.domains]
+allowed = ["projects"]
+[servers.work.discovery]
+exclude = []
+[servers.work.workspace]
+agent = "codex"
+''')
+    configs = load_configs(file)
+    assert list(configs.servers) == ["home", "work"]
+    assert configs.default_server == "work"
+    assert configs.select() == load_config(file)
+    assert configs.select().agent == "codex"
+    assert configs.select().default_panes == 3
+    assert configs.select().allowed_domains == ("projects",)
+    assert configs.select("home").excluded == frozenset({"lab/scratch"})
+    assert configs.select("home").root == "/home/alice"
+    with pytest.raises(ConfigurationError, match="Unknown server"):
+        configs.select("missing")
+
+
+def test_legacy_config_exposes_default_named_server(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('[server]\nhost="h"\nuser="u"\nroot="/srv"\n[domains]\nallowed=["lab"]\n')
+    configs = load_configs(file)
+    assert configs.default_server == "default"
+    assert configs.select("default") == load_config(file)
+
+
+@pytest.mark.parametrize("prefix", [
+    'default_server="missing"\n',
+    'default_server=3\n',
+    '[servers]\n',
+])
+def test_invalid_named_server_config(tmp_path: Path, prefix: str) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text(prefix + '[domains]\nallowed=["lab"]\n[servers.one]\nhost="h"\nuser="u"\nroot="/srv"\n' if prefix != '[servers]\n' else prefix)
+    with pytest.raises(ConfigurationError):
+        load_configs(file)
+
+
+def test_invalid_nondefault_server_is_rejected(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('[domains]\nallowed=["lab"]\n[servers.one]\nhost="h"\nuser="u"\nroot="/srv"\n[servers.two]\nhost="h"\nuser="u"\nroot="relative"\n')
+    with pytest.raises(ConfigurationError, match="absolute"):
+        load_configs(file)
 
 
 def test_pane_rows_configuration(tmp_path: Path) -> None:
