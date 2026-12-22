@@ -38,7 +38,7 @@ class SessionList(Vertical):
         self.generation = 0
 
     def compose(self) -> ComposeResult:
-        yield Static("Loading sessions…", id="session-status", markup=False)
+        yield Static("Loading sessions…", id="session-status", classes="box-title", markup=False)
         yield OptionList(id="session-options")
 
     def count_for(self, identifier: str) -> int | None:

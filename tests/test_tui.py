@@ -33,7 +33,7 @@ def test_server_switch_clears_state_and_binds_requests(monkeypatch):
             assert app.contexts == [] and app.selected is None and app.inspection is None
             assert app.query_one("#session-options").option_count == 0
             assert app.query_one("#terminals").value == "3"
-            assert "other" in str(app.query_one("#directory-title").render())
+            assert str(app.query_one("#directory-title").render()) == "TWO:/srv"
             app._apply_refresh([item])
             app._handoff(item, open_shell)
             assert seen[-1].config == second
@@ -83,6 +83,8 @@ def test_flat_source_list_and_switching(monkeypatch):
             nav = app.query_one("#domain-nav")
             options = app.query_one("#contexts", OptionList)
             assert not nav.display
+            assert str(app.query_one("#directory-title").render()) == "LOCAL:/home/me/Projects"
+            assert "Source: local (local)" in str(app.query_one("#details-text").render())
             assert "Open root directory" in str(options.get_option_at_index(0).prompt)
             assert str(options.get_option_at_index(1).prompt) == "demo"
             await pilot.press("down")
@@ -93,10 +95,36 @@ def test_flat_source_list_and_switching(monkeypatch):
             app._switch_server("remote")
             app._apply_refresh([grouped_root, grouped_item])
             assert nav.display
+            assert "DOMAINS" not in str(nav.render())
+            assert str(app.query_one("#directory-title").render()) == "REMOTE:/srv"
+            assert "Source: remote (remote)" in str(app.query_one("#details-text").render())
             assert "Open root directory" in str(options.get_option_at_index(0).prompt)
             assert "projects" in str(options.get_option_at_index(1).prompt)
             app._switch_server("local")
             assert not nav.display
+
+    asyncio.run(scenario())
+
+
+def test_directory_heading_and_list_padding_with_long_path(monkeypatch):
+    config = Config('', '', '/a/' + 'very-long-path-' * 8, (), frozenset(), type='local', project_depth=0)
+    monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda _: None)
+    monkeypatch.setattr(WorkspaceApp, '_schedule_system_refresh', lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config, servers={'source': config}, server_name='source')
+        async with app.run_test(size=(120, 35)) as pilot:
+            for size in ((120, 35), (80, 24)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                title = app.query_one('#directory-title')
+                heading = app.query_one('#directory-heading')
+                contexts = app.query_one('#contexts')
+                assert str(title.render()) == f'SOURCE:{config.root}'
+                assert title.region.right == heading.region.right
+                assert title.styles.text_overflow == 'ellipsis'
+                assert contexts.styles.padding.top == 1
+                assert not app.query('#directory-kind')
 
     asyncio.run(scenario())
 
@@ -209,7 +237,9 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
                 title = app.query_one("#directory-title")
                 sessions = app.query_one(SessionList)
                 details = app.query_one("#details")
-                assert domains.content_region.x == title.content_region.x
+                assert domains.content_region.x == title.region.x
+                assert title.parent.parent.id == "directory-box"
+                assert title.parent.region.y < app.query_one("#contexts").region.y
                 assert details.region.y >= sessions.region.bottom + 1
                 assert details.region.bottom <= app.query_one("#lists").region.bottom
                 if size[0] >= 100:
@@ -254,11 +284,11 @@ def test_status_and_footer_alignment(monkeypatch) -> None:
                 title = app.query_one("#directory-title")
                 status = app.query_one("#status")
                 footer = app.query_one(Footer)
-                assert status.content_region.x == title.content_region.x
+                assert status.content_region.x == title.region.x
                 first_key = footer.children[0]
                 rendered = first_key.render().plain
                 leading_spaces = len(rendered) - len(rendered.lstrip(" "))
-                assert first_key.region.x + leading_spaces == title.content_region.x
+                assert first_key.region.x + leading_spaces == title.region.x
                 bar = app.query_one("#footer-bar")
                 assert bar.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
                 assert bar.region.height == 1
@@ -282,12 +312,12 @@ def test_footer_server_label_switch_and_commands(monkeypatch) -> None:
             await pilot.pause()
             footer = app.query_one(Footer)
             label = app.query_one("#server-footer")
-            assert "s Server: CX33" in str(label.render())
+            assert "s Source: CX33" in str(label.render())
             assert label.region.right == app.query_one("#footer-bar").content_region.right
             assert sum("Commands" in str(child.render()) for child in footer.children) == 1
             await pilot.press("s", "down", "enter")
             await pilot.pause()
-            assert "s Server: dummy" in str(label.render())
+            assert "s Source: dummy" in str(label.render())
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
             assert label.region.right <= 80

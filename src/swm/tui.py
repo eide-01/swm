@@ -63,9 +63,10 @@ class ServerScreen(ModalScreen[str | None]):
         self.current = current
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
-            yield Label("Select workspace source", classes="dialog-title")
-            yield OptionList(*(escape(name) for name in self.servers), id="server-options")
+        with Vertical(classes="dialog box-modal framed-dialog"):
+            yield Label("Select workspace source", classes="box-title")
+            with Vertical(classes="dialog-body"):
+                yield OptionList(*(escape(name) for name in self.servers), id="server-options")
 
     def on_mount(self) -> None:
         options = self.query_one(OptionList)
@@ -79,12 +80,18 @@ class ServerScreen(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+def _set_agent_binding(node, action: str, agent: str) -> None:
+    """Keep the existing binding and update only its visible description."""
+    bindings = node._bindings.key_to_bindings
+    bindings["ctrl+d"] = [replace(binding, description=f"Open {agent}") if binding.action == action else binding for binding in bindings.get("ctrl+d", [])]
+
+
 class PathScreen(ModalScreen[LaunchRequest | None]):
     """Open a manually entered path on a configured source."""
 
     BINDINGS = [Binding("escape", "cancel", "Cancel", priority=True),
-                Binding("enter", "shell", "Shell", priority=True),
-                Binding("ctrl+d", "agent", "Agent", priority=True)]
+                Binding("enter", "shell", "Open shell", priority=True),
+                Binding("ctrl+d", "agent", "Open agent", priority=True)]
 
     def __init__(self, servers: Mapping[str, Config], current: str, count: int) -> None:
         super().__init__()
@@ -92,21 +99,33 @@ class PathScreen(ModalScreen[LaunchRequest | None]):
         self.current = current
         self.count = count
         self.busy = False
+        _set_agent_binding(self, "agent", servers[current].agent)
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
-            yield Label("Open directory path", classes="dialog-title")
-            yield Select([(f"{name} · {'local' if config.type == 'local' else config.user + '@' + config.host}", name)
-                          for name, config in self.servers.items()], value=self.current, allow_blank=False, id="path-source")
-            yield Input(placeholder="/absolute/path or ~/path", id="path-input")
-            yield Static("Enter  Shell  ·  Ctrl+D  Agent  ·  Esc  Cancel", markup=False)
-            yield Static("", id="path-error", markup=False)
+        with Vertical(classes="dialog box-modal framed-dialog"):
+            yield Label("Open directory path", classes="box-title")
+            with Vertical(classes="dialog-body"):
+                yield Label("Source", classes="field-label")
+                yield Select([(f"{name} · {'local' if config.type == 'local' else config.user + '@' + config.host}", name)
+                              for name, config in self.servers.items()], value=self.current, allow_blank=False, id="path-source")
+                yield Label("Directory path", classes="field-label")
+                yield Input(placeholder="/absolute/path or ~/path", id="path-input")
+                yield Static("", id="path-error", markup=False)
+        yield Footer(id="path-footer", show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one("#path-input", Input).focus()
 
+    def on_resize(self, event: events.Resize) -> None:
+        self.set_class(event.size.height < 20, "compact")
+
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "path-source" and isinstance(event.value, str) and event.value in self.servers:
+            _set_agent_binding(self, "agent", self.servers[event.value].agent)
+            self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         # Enter belongs to Select while choosing a source, not to the launcher.
@@ -164,7 +183,7 @@ class MessageScreen(ModalScreen[None]):
         self.message = message
 
     def compose(self) -> ComposeResult:
-        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message, markup=False), Button("Close", id="close", variant="primary"), classes="dialog")
+        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message, markup=False), Button("Close", id="close", variant="primary"), classes="dialog box-modal")
 
     def on_button_pressed(self, _: Button.Pressed) -> None:
         self.dismiss()
@@ -187,7 +206,7 @@ class EventsScreen(ModalScreen[None]):
             body = "No visible error or critical events in the last 24 hours."
         else:
             body = "\n".join(self.events)
-        with Vertical(classes="dialog", id="events-dialog"):
+        with Vertical(classes="dialog box-modal", id="events-dialog"):
             yield Label(f"Critical events · {self.source}", classes="dialog-title")
             yield Static("Last 24 hours · error and above · latest 100 visible entries", markup=False)
             with VerticalScroll(id="events-scroll"):
@@ -234,41 +253,49 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #main.compact { padding-top: 0; }
     #main.compact #toolbar, #main.compact #domain-nav { margin-bottom: 0; }
     #filter { width: 1fr; }
-    #pane-control { width: 26; height: 3; margin-left: 1; border: tall #38516a; align: center middle; background: #101c28; }
+    /* Four roles share a surface; focus and selection convey interaction. */
+    .box-input, .box-selection, .box-info, .box-modal { background: #101923; border: tall #456174; color: #e9eef5; }
+    .box-input { border: tall #456174; }
+    .box-input:focus, .box-input:focus-within { border: tall #70d6c4; }
+    .box-selection, .box-info { border-top: none; }
+    .box-selection:focus-within { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
+    .box-title { height: 1; width: 1fr; padding: 0 1; color: #f4f8fc; background: #456174; text-style: bold; }
+    .box-selection:focus-within .box-title { color: #0c1219; background: #70d6c4; }
+    .box-modal { border: tall #70d6c4; }
+    #pane-control { width: 26; height: 3; margin-left: 1; align: center middle; }
     #terminal-label { width: 10; height: 1; color: $text-disabled; }
     #pane-control:focus-within { border: tall #70d6c4; }
-    #pane-control > Button { width: 3; min-width: 3; height: 1; min-height: 1; padding: 0; border: none; background: #101c28; color: #dce5ef; }
+    #pane-control > Button { width: 3; min-width: 3; height: 1; min-height: 1; padding: 0; border: none; background: #101923; color: #dce5ef; }
     #pane-control > Button:hover, #pane-control > Button:focus { background: #1a3142; color: #ffffff; }
-    #terminals { width: 5; height: 1; border: none; padding: 0 0 0 2; background: #101c28; }
+    #terminals { width: 5; height: 1; border: none; padding: 0 0 0 2; background: #101923; }
     #terminals:focus { border: none; }
-    Input { background: #101c28; color: #e9eef5; border: tall #38516a; }
+    Input { background: #101923; color: #e9eef5; border: tall #456174; }
     Input:focus { border: tall #70d6c4; }
     #domain-nav { color: #b7c8d8; height: 1; margin-bottom: 1; padding-left: 1; }
     #lists { height: 1fr; layout: horizontal; }
     #directory-panel { width: 1fr; height: 1fr; }
     #sidebar { width: 30%; min-width: 35; height: 1fr; margin-left: 2; }
-    #system-overview { width: 25%; min-width: 27; height: 1fr; margin-left: 2; border: tall #26384b; border-top: none; background: #101923; }
-    #system-overview-title { height: 1; padding: 0 1; color: #0c1219; background: #70d6c4; text-style: bold; }
+    #system-overview { width: 25%; min-width: 27; height: 1fr; margin-left: 2; }
     #system-overview-content { height: auto; padding: 1 1; color: #dce5ef; }
     #lists.narrow { layout: vertical; }
     #lists.narrow #system-overview { display: none; }
     #lists.narrow #directory-panel { width: 1fr; height: 2fr; }
     #lists.narrow #sidebar { width: 1fr; min-width: 0; height: 1fr; margin: 1 0 0 0; }
     #lists.narrow #sidebar.info-open { height: 9; }
-    #directory-title { color: #70d6c4; text-style: bold; height: 1; padding-left: 1; }
-    #contexts { height: 1fr; background: #101923; border: tall #26384b; }
-    #contexts:focus { border: tall #70d6c4; }
-    SessionList { height: 1fr; min-height: 4; border: tall #26384b; border-top: none; background: #101923; }
-    SessionList:focus-within { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
+    #directory-box { height: 1fr; }
+    #directory-heading { height: 1; }
+    #directory-title { text-overflow: ellipsis; text-wrap: nowrap; }
+    #contexts { height: 1fr; background: #101923; border: none; padding-top: 1; }
+    #contexts:focus { background-tint: transparent; }
+    SessionList { height: 1fr; min-height: 4; }
     #lists.narrow SessionList.empty { height: 3; }
-    SessionList #session-status, #details-kicker { height: 1; width: 1fr; padding: 0 1; color: #0c1219; background: #70d6c4; text-style: bold; }
     #session-options { background: #101923; border: none; padding: 0; margin-top: 1; }
     /* Textual adds a focus tint by default; keep the whole box background uniform. */
     #session-options:focus { background-tint: transparent; }
     #lists.narrow #session-options { margin-top: 0; }
     OptionList > .option-list--option { padding: 0 1; }
     OptionList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; text-style: bold; }
-    #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 0; border: tall #26384b; border-top: none; background: #172635; }
+    #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 0; }
     #details.visible { display: block; }
     #details-scroll { height: 1fr; overflow-y: auto; }
     #details-text { color: #dce5ef; height: auto; padding: 1 1; }
@@ -276,14 +303,36 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
-    ServerScreen, PathScreen, EventsScreen { align: center middle; }
+    ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
     #events-dialog { height: 80%; }
     #events-scroll { height: 1fr; margin: 1 0; }
     #events-text { height: auto; }
     #path-error { height: auto; color: #ff9a9a; }
+    .field-label { height: 1; color: #a9bfce; text-style: bold; padding-left: 2; }
     #path-source { margin-bottom: 1; }
-    .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
-    .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
+    #path-source > SelectCurrent { border: tall #456174; background: #101923; color: #e9eef5; padding: 0 1; }
+    #path-source:focus > SelectCurrent { border: tall #70d6c4; background-tint: transparent; }
+    #path-source > SelectOverlay { border: tall #70d6c4; background: #101923; color: #e9eef5; }
+    #path-source > SelectOverlay:focus { background-tint: transparent; }
+    #path-source SelectCurrent .arrow { color: #a9bfce; }
+    #path-input { padding: 0 1; }
+    #path-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    PathScreen.compact .dialog-body { padding: 0 1; }
+    PathScreen.compact #path-source { margin-bottom: 0; }
+    .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; }
+    .framed-dialog { padding: 0; border-top: none; }
+    .framed-dialog > .box-title { color: #0c1219; background: #70d6c4; }
+    .dialog-body { height: auto; padding: 1 1; }
+    CommandPalette #--container { width: 62; max-width: 100%; background: #101923; }
+    CommandPalette #--input { border: tall #70d6c4; background: #101923; }
+    CommandPalette CommandInput, CommandPalette CommandInput:focus { border: none; padding: 0 1; background: #101923; }
+    CommandPalette SearchIcon { display: none; }
+    CommandPalette #--input.--list-visible { border-bottom: none; }
+    CommandPalette #--results { background: #101923; }
+    CommandPalette CommandList { border: tall #70d6c4; border-top: none; background: #101923; }
+    CommandPalette CommandList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; }
+    #server-options, #server-options:focus { border: none; background: #101923; background-tint: transparent; padding: 0; }
+    .dialog-title { width: 1fr; height: 1; padding: 0 1; color: #e4f2f1; background: #274351; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
     """
@@ -293,7 +342,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("plus", "increase_terminals", "Increase terminals", show=False, priority=True),
         Binding("minus", "decrease_terminals", "Decrease terminals", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", priority=True),
-        Binding("ctrl+d", "launch_agent", "Agent", priority=True),
+        Binding("ctrl+d", "launch_agent", "Open agent", priority=True),
         Binding("n", "open_path", "Open path"),
         Binding("r", "refresh", "Refresh"),
         Binding("s", "select_server", "Server", show=False),
@@ -313,6 +362,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if self.server_name not in self.servers or self.servers[self.server_name] != config:
             raise ValueError("Initial server must match the supplied config")
         self.config = config
+        _set_agent_binding(self, "launch_agent", config.agent)
         self.debug_enabled = debug
         self.contexts: list[Context] = []
         self.selected: Context | None = None
@@ -334,23 +384,25 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             with Horizontal(id="lists"):
                 with Vertical(id="directory-panel"):
                     with Horizontal(id="toolbar"):
-                        yield Input(placeholder="Search directories", id="filter")
-                        with Horizontal(id="pane-control"):
+                        yield Input(placeholder="Search directories", id="filter", classes="box-input")
+                        with Horizontal(id="pane-control", classes="box-input"):
                             yield Label("Terminals", id="terminal-label")
                             yield Button("−", id="pane-decrease", tooltip="Decrease terminals")
                             yield Input(value=str(self.config.default_panes), id="terminals", tooltip="Number of terminals")
                             yield Button("+", id="pane-increase", tooltip="Increase terminals")
                     yield Static("", id="domain-nav")
-                    yield Static(f"DIRECTORIES  ·  Enter shell  /  Ctrl+D {escape(self.config.agent)}", id="directory-title")
-                    yield OptionList(id="contexts")
+                    with Vertical(id="directory-box", classes="box-selection"):
+                        with Horizontal(id="directory-heading"):
+                            yield Static("", id="directory-title", classes="box-title", markup=False)
+                        yield OptionList(id="contexts")
                 with Vertical(id="sidebar"):
-                    yield SessionList()
-                    with Vertical(id="details"):
-                        yield Static("DIRECTORY INFO", id="details-kicker")
+                    yield SessionList(classes="box-selection")
+                    with Vertical(id="details", classes="box-info"):
+                        yield Static("DIRECTORY INFO", id="details-kicker", classes="box-title")
                         with VerticalScroll(id="details-scroll"):
                             yield Static("", id="details-text")
-                with Vertical(id="system-overview"):
-                    yield Static("SYSTEM STATUS", id="system-overview-title")
+                with Vertical(id="system-overview", classes="box-info"):
+                    yield Static("SYSTEM STATUS", id="system-overview-title", classes="box-title")
                     yield Static("Loading…", id="system-overview-content", markup=False)
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
@@ -360,6 +412,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def on_mount(self) -> None:
         self.sub_title = f"{self.server_name} · {self.config.root if self.config.type == 'local' else f'{self.config.user}@{self.config.host}'}"
         self._render_server_footer()
+        self._render_directory_heading()
         self._render_domain_nav()
         self._ui_ready = True
         self.set_interval(1, self._schedule_system_refresh)
@@ -446,7 +499,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
             else:
                 items.append(f"[#9eb1c4] {label} [/]")
-        nav.update("[b]DOMAINS[/]  " + "  ".join(items) + "  [dim]← →[/]")
+        nav.update("  ".join(items) + "  [dim]← →[/]")
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -490,7 +543,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         inspection = self.inspection if self.inspection and self.inspection.context == item else None
         def state(value: bool | None) -> str:
             return "unknown" if value is None else "[b]yes[/b]" if value else "[b]no[/b]"
-        lines = [f"[b]{escape(item.name)}[/b]", escape(item.remote_path), "", f"Active sessions: {session_count}", "", f"Accessible: {state(inspection.accessible if inspection else None)}", f"Compose: {state(inspection.compose_present if inspection else None)}", f"Git: {state(inspection.git_present if inspection else None)}"]
+        lines = [f"[b]{escape(item.name)}[/b]", escape(item.remote_path), f"Source: {escape(self.server_name)} ({'local' if self.config.type == 'local' else 'remote'})", "", f"Active sessions: {session_count}", "", f"Accessible: {state(inspection.accessible if inspection else None)}", f"Compose: {state(inspection.compose_present if inspection else None)}", f"Git: {state(inspection.git_present if inspection else None)}"]
         panel.update("\n".join(lines))
 
     def on_session_list_changed(self, _: SessionList.Changed) -> None:
@@ -630,8 +683,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._refresh(self._refresh_generation, self.config)
         self._start_system_refresh(include_slow=True)
 
+    def _render_directory_heading(self) -> None:
+        self.query_one("#directory-title", Static).update(f"{self.server_name.upper()}:{self.config.root}")
+
     def _render_server_footer(self) -> None:
-        self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Server: {escape(self.server_name)}")
+        self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Source: {escape(self.server_name)}")
 
     def action_select_server(self) -> None:
         self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
@@ -650,6 +706,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             return
         self.server_name = name
         self.config = self.servers[name]
+        _set_agent_binding(self, "launch_agent", self.config.agent)
+        self.screen.refresh_bindings()
         self._refresh_generation += 1
         self.contexts = []
         self.selected = None
@@ -663,7 +721,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_server_footer()
         self.query_one("#filter", Input).value = ""
         self.query_one("#terminals", Input).value = str(self.config.default_panes)
-        self.query_one("#directory-title", Static).update(f"DIRECTORIES  ·  Enter shell  /  Ctrl+D {escape(self.config.agent)}")
+        self._render_directory_heading()
         self._render_domain_nav()
         self._render_contexts()
         self.query_one(SessionList).set_loading()

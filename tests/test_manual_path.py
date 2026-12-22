@@ -65,16 +65,48 @@ def test_manual_session_listing_and_attach(tmp_path, monkeypatch):
 def test_modal_choose_source_with_keyboard(tmp_path, monkeypatch):
     monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda _: None)
     first = local(tmp_path)
-    second = Config('example', 'user', '/remote', (), frozenset(), type='ssh', project_depth=0)
+    second = Config('example', 'user', '/remote', (), frozenset(), agent='codex', type='ssh', project_depth=0)
     async def scenario():
         app = WorkspaceApp(first, servers={'local': first, 'remote': second}, server_name='local')
         async with app.run_test(size=(120, 35)) as pilot:
             await pilot.press('n')
             select = app.screen.query_one('#path-source', Select)
+            current = select.query_one('SelectCurrent')
+            field = app.screen.query_one('#path-input', Input)
+            assert current.styles.background == field.styles.background
+            assert current.styles.border.left != field.styles.border.left
+            focus_border = field.styles.border.left
             select.focus()
+            await pilot.pause()
+            assert current.styles.border.left == focus_border
             await pilot.press('enter', 'down', 'enter')
             assert isinstance(app.screen, PathScreen)
             assert select.value == 'remote'
+            assert app.screen.active_bindings['ctrl+d'].binding.description == 'Open codex'
+            assert app.screen.query_one('#path-footer').display
+            assert not app.screen.query('#path-hint')
+            await pilot.press('escape')
+            app._switch_server('remote')
+            await pilot.pause()
+            assert app.screen.active_bindings['ctrl+d'].binding.description == 'Open codex'
+    asyncio.run(scenario())
+
+
+def test_modal_compact_layout_keeps_fields_inside_dialog(tmp_path, monkeypatch):
+    monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda _: None)
+    monkeypatch.setattr(WorkspaceApp, '_schedule_system_refresh', lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(local(tmp_path))
+        async with app.run_test(size=(40, 15)) as pilot:
+            await pilot.press('n')
+            await pilot.pause()
+            dialog = app.screen.query_one('.dialog')
+            field = app.screen.query_one('#path-input')
+            footer = app.screen.query_one('#path-footer')
+            assert field.region.bottom <= dialog.content_region.bottom
+            assert dialog.region.bottom <= footer.region.y
+
     asyncio.run(scenario())
 
 

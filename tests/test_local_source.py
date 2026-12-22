@@ -75,7 +75,7 @@ def test_local_source_ui_and_selection(tmp_path, monkeypatch):
         async with app.run_test() as pilot:
             assert str(tmp_path) in app.sub_title
             await pilot.press("s")
-            assert "Select workspace source" in str(app.screen.query_one(".dialog-title").render())
+            assert "Select workspace source" in str(app.screen.query_one(".box-title").render())
 
     asyncio.run(scenario())
 

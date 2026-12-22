@@ -14,4 +14,15 @@ Focus, selection, and session state must remain legible with a keyboard. Search 
 
 ## Visual system
 
-Use a dark navy terminal ground with a higher-contrast surface for lists, pale text, and a restrained mint accent for focus and selection. Avoid decorative chrome and reserve space for actual projects and sessions.
+Use a dark navy terminal ground with pale text and a restrained mint accent. Avoid decorative chrome and reserve space for actual projects and sessions.
+
+### Box roles
+
+All four roles use the same `#101923` surface and pale text. Textual CSS classes define the reusable treatment:
+
+- `.box-input`: editable controls; a muted border becomes mint on focus. The terminals stepper shares the treatment with search.
+- `.box-selection`: directory and session lists; `.box-title` matches the muted blue border. The focused list changes its heading and border to mint, while its highlighted row uses a dark blue selection. Focus does not tint the list background.
+- `.box-info`: read-only directory and system information; the same border, surface, and muted heading as an unfocused selection box, without an interactive focus state.
+- `.box-modal`: temporary dialogs use the shared surface and a mint border. Source and path dialogs use a full-width mint `.box-title` matching the border; their contents share a consistent inset. Textual's built-in command palette receives matching colors, a bounded width, and a single input border through scoped selectors because its internal widgets are framework-owned.
+
+Headings and body spacing remain compact and use whole terminal cells. Long directory headings truncate rather than displace adjacent content. Below 100 columns the main panels stack and the system status panel is hidden; modal controls retain their keyboard behavior.
