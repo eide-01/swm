@@ -7,6 +7,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.binding import Binding
 from textual.message import Message
+from textual.geometry import Region
 from textual.widgets import OptionList, Static
 
 from .sessions import SessionInfo
@@ -22,6 +23,25 @@ def format_session(session: SessionInfo) -> Text:
     text.append("  ·  ", style="not bold #7894a3")
     text.append("attached" if session.attached else "detached", style="not bold #70d6c4" if session.attached else "not bold #b7c8d8")
     return text
+
+
+class WorkspaceOptionList(OptionList):
+    """Keep the highlighted row visible in the shared narrow-layout scroller."""
+
+    def scroll_to_highlight(self, top: bool = False) -> None:
+        super().scroll_to_highlight(top=top)
+        if not self.is_mounted or not self.has_focus or self.highlighted is None:
+            return
+        lists = next(iter(self.app.query("#lists")), None)
+        if lists is None or not lists.has_class("narrow"):
+            return
+        self._update_lines()
+        line = self._index_to_line.get(self.highlighted)
+        if line is None:
+            return
+        y = self.content_region.y - lists.content_region.y + int(lists.scroll_y) + line
+        lists.scroll_to_region(Region(0, y, 1, self._heights[self.highlighted]),
+                               animate=False, immediate=True)
 
 
 class SessionList(Vertical):
@@ -52,7 +72,7 @@ class SessionList(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static("Loading sessions…", id="session-status", classes="box-title", markup=False)
-        yield OptionList(id="session-options")
+        yield WorkspaceOptionList(id="session-options")
         with Horizontal(id="session-shortcuts", classes="box-shortcuts"):
             yield ShortcutKey("enter", self.app.get_key_display(Binding("enter", "attach", "Attach")), "Attach", "attach")
 

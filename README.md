@@ -172,11 +172,11 @@ swm
 # equivalent: swm tui
 ```
 
-The left column groups search, pane count, domain filters, and directories. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically.
+The left column groups search, pane count, domain filters, and directories. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas and System Status stack in a single scrollable column, with panels sized to their contents.
 
 | Focus | Key | Action |
 | --- | --- | --- |
-| Workspace | `Tab` / `Shift+Tab` | Cycle through search, terminals, sessions, and System Status (or in reverse). On narrow terminals, the hidden System Status box is skipped. |
+| Workspace | `Tab` / `Shift+Tab` | Cycle through search, terminals, sessions, and System Status (or in reverse). On narrow terminals, the focused area is brought into view. |
 | Search, terminals, directory list | Up / Down | Select a directory. |
 | Search, terminals, directory list | `Enter` | Open or resume the selected directory's shell session. |
 | Search, terminals, directory list | `Ctrl+D` | Open or resume its configured agent session. |
@@ -190,7 +190,7 @@ The left column groups search, pane count, domain filters, and directories. Mana
 | Workspace | `Alt+R` / `Alt+Q` | Refresh / quit. |
 | Workspace | `Ctrl+O` | Select the active source. |
 | Workspace | `Alt+M` | Open System Status (also available on narrow terminals). |
-| System Status | `Alt+E` | View recent error and critical events. On narrow terminals, first open System Status with `Alt+M`. |
+| System Status | `Alt+E` | View recent error and critical events when System Status is focused, or from the System Status dialog. |
 
 Search filters directory identifiers. In the search and terminals fields, Up and Down navigate directories, Left and Right edit the input, and Alt+Left/Right change domains; Enter opens the selected directory. Global Alt shortcuts and directory shortcuts work from either input without consuming ordinary typed letters; directory shortcuts are inactive while sessions are focused. Unmodified letter shortcuts remain available when a list has focus. The information panel can be scrolled with the mouse when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
 

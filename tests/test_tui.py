@@ -269,8 +269,8 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
                 assert title.parent.parent.id == "directory-box"
                 assert title.parent.region.y < app.query_one("#contexts").region.y
                 assert details.region.y >= sessions.region.bottom + 1
-                assert details.region.bottom <= app.query_one("#lists").region.bottom
                 if size[0] >= 100:
+                    assert details.region.bottom <= app.query_one("#lists").region.bottom
                     assert sessions.region.x > app.query_one("#contexts").region.right
                     assert details.region.x == sessions.region.x
                     assert details.region.right == sessions.region.right
@@ -547,7 +547,8 @@ def test_directory_controls_share_left_column_and_reflow(monkeypatch) -> None:
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
             assert app.query_one("#session-options").region.y > directory.region.bottom
-            assert not overview.display
+            assert overview.display
+            assert overview.region.y > app.query_one("#sidebar").region.bottom
             assert app.query_one("#contexts").region.height >= 3
             assert app.query_one("#terminals").region.right <= directory.region.right
 
@@ -593,8 +594,8 @@ def test_sidebar_content_padding_and_alignment(monkeypatch) -> None:
                 backgrounds = {segment.style.bgcolor for segment in first_strip if segment.text and segment.style}
                 assert len(backgrounds) == 1 and None not in backgrounds
                 assert first_strip.cell_length == options.region.width
-                assert options.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
-                assert info_text.content_region.y - info_header.region.bottom == (0 if size[0] < 100 else 1)
+                assert options.region.y - status.region.bottom == 1
+                assert info_text.content_region.y - info_header.region.bottom == 1
                 assert options.region.height >= 1
 
     asyncio.run(scenario())
@@ -626,7 +627,7 @@ def test_session_background_is_uniform_when_focused(monkeypatch) -> None:
                     def background(y: int):
                         cell = strips[y].crop(x, x + 1)
                         return next(segment.style.bgcolor for segment in cell if segment.text and segment.style)
-                    blank_row = background(options.region.bottom - 1)
+                    blank_row = background(header.region.bottom)
                     assert blank_row is not None
                     assert background(box.region.bottom - 1) == blank_row
                     if options.region.y > header.region.bottom:
@@ -660,12 +661,13 @@ def test_sidebar_adapts_and_details_scroll_on_small_terminal(monkeypatch) -> Non
             assert sessions.region.y >= app.query_one("#contexts").region.bottom
             assert sessions.region.height >= 1
             assert details.region.y > app.query_one(SessionList).region.bottom
-            assert details.region.bottom <= app.query_one("#lists").region.bottom
-            scroll = app.query_one("#details-scroll")
-            scroll.focus()
-            await pilot.press("end")
+            lists = app.query_one("#lists")
+            assert details.region.bottom > lists.region.bottom
+            assert details.region.height >= app.query_one("#details-text").region.height
+            lists.scroll_end(animate=False, immediate=True)
             await pilot.pause()
-            assert scroll.scroll_y > 0
+            assert lists.scroll_y > 0
+            assert app.query_one("#details-scroll").scroll_y == 0
             await pilot.resize_terminal(120, 35)
             await pilot.pause()
             assert app.query_one("#sidebar").region.x > app.query_one("#contexts").region.right
@@ -862,7 +864,7 @@ def test_narrow_system_status_events_and_focus_on_resize(monkeypatch) -> None:
             app.query_one("#system-overview-scroll").focus()
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
-            assert app.focused is app.query_one("#session-options")
+            assert app.focused is app.query_one("#system-overview-scroll")
             await pilot.press("tab")
             assert app.focused is app.query_one("#filter")
             await pilot.press("alt+m")

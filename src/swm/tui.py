@@ -33,7 +33,7 @@ from .launcher import launch_agent, open_shell
 from .sessions import SessionMode, list_sessions
 from .ssh import resolve_directory
 from .system_status import SystemStatus, collect_system_status
-from .tui_sessions import SessionList
+from .tui_sessions import SessionList, WorkspaceOptionList
 from .tui_shortcuts import ShortcutKey
 
 
@@ -409,7 +409,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     /* Terminal cells cannot represent half-row padding; keep both sides symmetric. */
     #footer-bar { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
     #footer-bar.short { height: 1; padding: 0 3 0 2; }
-    #footer-bar.compact { height: 1; padding: 0 1 0 0; }
+    #footer-bar.compact { height: 1; padding: 0 1 0 2; }
     Footer { dock: none; width: 1fr; height: 1; background: #111d29; color: #aab9ca; }
     #server-footer { width: auto; max-width: 50%; height: 1; color: #d6dee8; text-overflow: ellipsis; text-wrap: nowrap; }
     #server-footer:hover { color: #ffffff; }
@@ -417,8 +417,6 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     Footer > .footer--description { color: #d6dee8; }
     #main { height: 1fr; padding: 1 2 0 2; }
     #toolbar { height: 3; margin-bottom: 1; }
-    #main.compact { padding-top: 0; }
-    #main.compact #toolbar, #main.compact #domain-nav { margin-bottom: 0; }
     #filter { width: 1fr; }
     /* Four roles share a surface; focus and selection convey interaction. */
     .box-input, .box-selection, .box-info, .box-modal { background: #101923; border: tall #456174; color: #e9eef5; }
@@ -439,35 +437,35 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     Input { background: #101923; color: #e9eef5; border: tall #456174; }
     Input:focus { border: tall #70d6c4; }
     #domain-nav { color: #b7c8d8; height: 1; margin-bottom: 1; padding-left: 1; }
-    #lists { height: 1fr; layout: horizontal; }
+    #lists { height: 1fr; layout: horizontal; overflow: hidden hidden; }
     #directory-panel { width: 1fr; height: 1fr; }
     #sidebar { width: 30%; min-width: 35; height: 1fr; margin-left: 2; }
     #system-overview { width: 25%; min-width: 27; height: 1fr; margin-left: 2; }
     #system-overview-scroll { height: 1fr; overflow-y: auto; }
     #system-overview-content { height: auto; padding: 1 1; color: #dce5ef; }
-    #lists.narrow { layout: vertical; }
-    #lists.narrow #system-overview { display: none; }
-    #lists.narrow #directory-panel { width: 1fr; height: 2fr; }
-    #lists.narrow #sidebar { width: 1fr; min-width: 0; height: 1fr; margin: 1 0 0 0; }
-    #lists.narrow #sidebar.info-open { height: 9; }
+    #lists.narrow { layout: vertical; overflow-y: auto; }
+    #lists.narrow #directory-panel { width: 1fr; height: auto; }
+    #lists.narrow #sidebar { width: 1fr; min-width: 0; height: auto; margin: 1 0 0 0; }
+    #lists.narrow #system-overview { width: 1fr; min-width: 0; height: auto; margin: 1 0 0 0; }
+    #lists.narrow #directory-box, #lists.narrow SessionList, #lists.narrow #details { height: auto; }
+    #lists.narrow #contexts, #lists.narrow #session-options { height: auto; }
+    #lists.narrow #contexts { min-height: 3; }
+    #lists.narrow #details-scroll, #lists.narrow #system-overview-scroll { height: auto; overflow-y: hidden; }
     #directory-box { height: 1fr; }
     #directory-heading { height: 1; }
     #directory-title { text-overflow: ellipsis; text-wrap: nowrap; }
     #contexts { height: 1fr; background: #101923; border: none; padding-top: 1; }
     #contexts:focus { background-tint: transparent; }
     SessionList { height: 1fr; min-height: 4; }
-    #lists.narrow SessionList.empty { height: 3; }
     #session-options { background: #101923; border: none; padding: 0; margin-top: 1; }
     /* Textual adds a focus tint by default; keep the whole box background uniform. */
     #session-options:focus { background-tint: transparent; }
-    #lists.narrow #session-options { margin-top: 0; }
     OptionList > .option-list--option { padding: 0 1; }
     OptionList > .option-list--option-highlighted { background: #1a3142; color: #ffffff; text-style: bold; }
     #details { height: 1fr; min-height: 4; display: none; margin-top: 1; padding: 0; }
     #details.visible { display: block; }
     #details-scroll { height: 1fr; overflow-y: auto; }
     #details-text { color: #dce5ef; height: auto; padding: 1 1; }
-    #lists.narrow #details-text { padding: 0 1; }
     #keys-dialog { height: 80%; }
     #keys-body { height: 1fr; }
     #keys-scroll { height: 1fr; min-height: 1; overflow-y: auto; }
@@ -587,7 +585,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
         with Vertical(id="main"):
-            with Horizontal(id="lists"):
+            with VerticalScroll(id="lists"):
                 with Vertical(id="directory-panel"):
                     with Horizontal(id="toolbar"):
                         yield Input(placeholder="Search directories...", id="filter", classes="box-input")
@@ -600,7 +598,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                     with Vertical(id="directory-box", classes="box-selection"):
                         with Horizontal(id="directory-heading"):
                             yield Static("", id="directory-title", classes="box-title", markup=False)
-                        yield OptionList(id="contexts")
+                        yield WorkspaceOptionList(id="contexts")
                         with DirectoryShortcutBar(id="directory-shortcut-bar", classes="box-shortcuts"):
                             with Horizontal(id="directory-shortcuts"):
                                 yield ShortcutKey("enter", self.get_key_display(Binding("enter", "open_shell", "Open shell")), "Open shell", "open_shell")
@@ -688,9 +686,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.query_one(DirectoryShortcutBar).call_after_refresh(self.query_one(DirectoryShortcutBar).fit_shortcuts)
 
     def _cycle_workspace_focus(self, delta: int) -> None:
-        targets = [self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#session-options")]
-        if not self.query_one("#lists").has_class("narrow"):
-            targets.append(self.query_one("#system-overview-scroll"))
+        targets = [self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#session-options"),
+                   self.query_one("#system-overview-scroll")]
         if self.focused in targets:
             index = targets.index(self.focused)
         elif self.focused is self.query_one("#contexts"):
@@ -759,9 +756,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def on_resize(self, event: events.Resize) -> None:
         """Stack work areas when side-by-side columns would be too narrow."""
         if self._ui_ready:
-            self.query_one("#lists").set_class(event.size.width < 100, "narrow")
-            if event.size.width < 100 and self.focused is self.query_one("#system-overview-scroll"):
-                self.query_one("#session-options").focus()
+            lists = self.query_one("#lists")
+            lists.set_class(event.size.width < 100, "narrow")
+            if event.size.width >= 100:
+                lists.scroll_home(animate=False, immediate=True)
             self.query_one("#main").set_class(event.size.width < 100, "compact")
             footer_bar = self.query_one("#footer-bar")
             footer_bar.set_class(event.size.width < 100, "compact")
