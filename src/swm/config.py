@@ -36,6 +36,8 @@ class Config:
     pane_rows: int = 2
     type: str = "ssh"
     project_depth: int = 1
+    status_interval: int = 10
+    status_slow_interval: int = 300
 
 
 def _string(data: dict[str, Any], key: str, section: str) -> str:
@@ -94,7 +96,7 @@ def load_configs(path: Path = DEFAULT_CONFIG_PATH) -> ServerConfigs:
             if not isinstance(server, dict):
                 raise ConfigurationError(f"Invalid configuration: servers.{name} must be a table.")
             effective = {"server": server}
-            for section in ("domains", "discovery", "workspace"):
+            for section in ("domains", "discovery", "workspace", "system_status"):
                 base = raw.get(section, {})
                 override = server.get(section, {})
                 # Compact per-server syntax: domains = [...] and exclude = [...].
@@ -162,4 +164,12 @@ def _parse_config(raw: dict[str, Any]) -> Config:
     agent = workspace.get("agent", "pi")
     if not valid_agent(agent):
         raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")
-    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent, pane_rows, source_type, project_depth)
+    status = raw.get("system_status", {})
+    if not isinstance(status, dict):
+        raise ConfigurationError("Invalid configuration: system_status must be a table.")
+    status_interval = status.get("interval", 10)
+    status_slow_interval = status.get("slow_interval", 300)
+    for key, value in (("interval", status_interval), ("slow_interval", status_slow_interval)):
+        if type(value) is not int or value < 1:
+            raise ConfigurationError(f"Invalid configuration: system_status.{key} must be a positive integer.")
+    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent, pane_rows, source_type, project_depth, status_interval, status_slow_interval)

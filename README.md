@@ -181,8 +181,22 @@ The left column groups search, pane count, domain filters, and directories. Mana
 | Lists | Left / Right | Cycle through all domains and the configured domains. |
 | Lists | `r` / `q` | Refresh / quit. |
 | Lists | `s` | Select the active server. |
+| Lists | `m` | Open System Status (also available on narrow terminals). |
+| Lists | `e` | View recent error and critical events. |
 
 Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+
+**System Status** reports CPU utilization (sampled over a short interval), load averages, RAM, uptime and the filesystem containing the configured root for the selected local or SSH source. It refreshes in the background on startup, source changes and `r`, and automatically every 10 seconds for system metrics and every 300 seconds for updates and events. The last successful values remain visible and are marked stale if a refresh fails. Linux is supported; unavailable fields are shown explicitly. On apt-based systems, the update count uses the existing package lists and may be stale; SWM never refreshes them. Other package managers are not currently supported.
+
+Set the intervals in seconds globally using `[system_status]`, or per source using `[servers.NAME.system_status]` (positive integers):
+
+```toml
+[system_status]
+interval = 10
+slow_interval = 300
+```
+
+Critical events are the latest 100 journal entries visible to the current user from the last 24 hours, at error priority or higher. A count of `100+` means the list reached its limit; it does not mean the issues are still active. The journal may be absent, restricted, or only partially visible to the current user. Output is bounded and not stored by SWM. Collection runs without sudo and never installs updates or changes the system.
 
 The path dialog accepts absolute paths and `~/` paths, including spaces, on any configured local or SSH source. Paths may be outside the discovery root. Enter opens a shell, Ctrl+D opens the configured agent, and Esc cancels. The directory must exist and be accessible. Manual sessions appear in the session list and can be reattached.
 

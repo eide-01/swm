@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
+from datetime import datetime
+import time
 
 from textual import events, work
 from textual.app import App, ComposeResult
@@ -24,6 +26,7 @@ from .inspection import ContextInspection, inspect_context
 from .launcher import launch_agent, open_shell
 from .sessions import SessionMode, list_sessions
 from .ssh import resolve_directory
+from .system_status import SystemStatus, collect_system_status
 from .tui_sessions import SessionList
 
 
@@ -146,6 +149,11 @@ class PathScreen(ModalScreen[LaunchRequest | None]):
 class MessageScreen(ModalScreen[None]):
     """Compact error dialog used for expected application failures."""
 
+    BINDINGS = [("escape", "close", "Close")]
+
+    def action_close(self) -> None:
+        self.dismiss()
+
     def __init__(self, title: str, message: str) -> None:
         super().__init__()
         self.title = title
@@ -156,6 +164,34 @@ class MessageScreen(ModalScreen[None]):
 
     def on_button_pressed(self, _: Button.Pressed) -> None:
         self.dismiss()
+
+
+class EventsScreen(ModalScreen[None]):
+    """The latest visible error-priority journal entries, as literal text."""
+
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, source: str, events: tuple[str, ...] | None) -> None:
+        super().__init__()
+        self.source = source
+        self.events = events
+
+    def compose(self) -> ComposeResult:
+        if self.events is None:
+            body = "Journal unavailable or not readable by this user."
+        elif not self.events:
+            body = "No visible error or critical events in the last 24 hours."
+        else:
+            body = "\n".join(self.events)
+        with Vertical(classes="dialog", id="events-dialog"):
+            yield Label(f"Critical events · {self.source}", classes="dialog-title")
+            yield Static("Last 24 hours · error and above · latest 100 visible entries", markup=False)
+            with VerticalScroll(id="events-scroll"):
+                yield Static(body, markup=False, id="events-text")
+            yield Static("Esc  Close", markup=False)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 class KeysHelpPanel(HelpPanel):
@@ -207,8 +243,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #lists { height: 1fr; layout: horizontal; }
     #directory-panel { width: 1fr; height: 1fr; }
     #sidebar { width: 30%; min-width: 35; height: 1fr; margin-left: 2; }
-    #system-overview { width: 20%; height: 1fr; margin-left: 2; border: tall #26384b; border-top: none; background: #101923; }
+    #system-overview { width: 25%; min-width: 27; height: 1fr; margin-left: 2; border: tall #26384b; border-top: none; background: #101923; }
     #system-overview-title { height: 1; padding: 0 1; color: #0c1219; background: #70d6c4; text-style: bold; }
+    #system-overview-content { height: auto; padding: 1 1; color: #dce5ef; }
     #lists.narrow { layout: vertical; }
     #lists.narrow #system-overview { display: none; }
     #lists.narrow #directory-panel { width: 1fr; height: 2fr; }
@@ -235,7 +272,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
-    ServerScreen, PathScreen { align: center middle; }
+    ServerScreen, PathScreen, EventsScreen { align: center middle; }
+    #events-dialog { height: 80%; }
+    #events-scroll { height: 1fr; margin: 1 0; }
+    #events-text { height: auto; }
     #path-error { height: auto; color: #ff9a9a; }
     #path-source { margin-bottom: 1; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
@@ -253,6 +293,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("s", "select_server", "Server", show=False),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
         Binding("i", "inspect", "Info"),
+        Binding("e", "system_events", "Events", show=False),
+        Binding("m", "system_summary", "System status", show=False),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("q", "quit", "Quit"),
     ]
@@ -271,6 +313,13 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._active_domain = "All"
         self._ui_ready = False
         self._refresh_generation = 0
+        self.system_status: SystemStatus | None = None
+        self._system_worker = None
+        self._system_fast_at = 0.0
+        self._system_slow_at = 0.0
+        self._system_updated = ""
+        self._system_slow_updated = ""
+        self._system_slow_stale = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=False)
@@ -294,7 +343,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         with VerticalScroll(id="details-scroll"):
                             yield Static("", id="details-text")
                 with Vertical(id="system-overview"):
-                    yield Static("System Overview", id="system-overview-title")
+                    yield Static("SYSTEM STATUS", id="system-overview-title")
+                    yield Static("Loading…", id="system-overview-content", markup=False)
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
             yield Footer(show_command_palette=False)
@@ -305,6 +355,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_server_footer()
         self._render_domain_nav()
         self._ui_ready = True
+        self.set_interval(1, self._schedule_system_refresh)
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
 
@@ -465,11 +516,76 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_details()
         self.query_one("#status", Static).update("Info updated.")
 
+    def _start_system_refresh(self, include_slow: bool) -> None:
+        now = time.monotonic()
+        self._system_fast_at = now
+        if include_slow:
+            self._system_slow_at = now
+        self._system_worker = self._refresh_system_status(self._refresh_generation, self.config, self.server_name, include_slow)
+
+    def _schedule_system_refresh(self) -> None:
+        if self._system_worker is not None and not self._system_worker.is_finished:
+            return
+        now = time.monotonic()
+        slow_due = now - self._system_slow_at >= self.config.status_slow_interval
+        if slow_due or now - self._system_fast_at >= self.config.status_interval:
+            self._start_system_refresh(slow_due)
+
+    @work(exclusive=True, group="system-status")
+    async def _refresh_system_status(self, generation: int, config: Config, source: str, include_slow: bool) -> None:
+        try:
+            status = await asyncio.to_thread(collect_system_status, config, include_slow)
+        except WorkspaceManagerError:
+            if generation == self._refresh_generation:
+                if include_slow:
+                    self._system_slow_stale = True
+                self._render_system_status(source, stale=True)
+            return
+        if generation != self._refresh_generation:
+            return
+        if not include_slow and self.system_status is not None:
+            status = replace(status, updates=self.system_status.updates, events=self.system_status.events)
+        self.system_status = status
+        self._system_updated = datetime.now().strftime("%H:%M:%S")
+        if include_slow:
+            self._system_slow_updated = self._system_updated
+            self._system_slow_stale = False
+        self._render_system_status(source)
+
+    def _render_system_status(self, source: str, stale: bool = False) -> None:
+        status = self.system_status
+        if status is None:
+            self.query_one("#system-overview-content", Static).update(f"{source}\nStatus unavailable\nPress r to retry")
+            return
+        events = "Unavailable" if status.events is None else str(len(status.events)) + ("+" if len(status.events) >= 100 else "")
+        self.query_one("#system-overview-content", Static).update(
+            f"{source} · {self._system_updated}{' · stale' if stale else ''}\n"
+            f"CPU {status.cpu}  Load {status.load}\n"
+            f"RAM {status.memory}  Disk {status.storage}\n"
+            f"Uptime {status.uptime}\n"
+            f"Updates {status.updates}\n"
+            f"Checks {self._system_slow_updated}{' · stale' if self._system_slow_stale else ''}\n"
+            f"Errors 24h {events}  [e details]"
+        )
+
+    def action_system_summary(self) -> None:
+        if self.screen is not self.screen_stack[0]:
+            return
+        self.push_screen(MessageScreen("System Status", str(self.query_one("#system-overview-content", Static).render())))
+
+    def action_system_events(self) -> None:
+        if self.screen is not self.screen_stack[0]:
+            return
+        self.push_screen(EventsScreen(self.server_name, self.system_status.events if self.system_status else None))
+
     def action_refresh(self) -> None:
         self._refresh_generation += 1
+        if self.system_status is None:
+            self.query_one("#system-overview-content", Static).update(f"{self.server_name}\nLoading system status…")
         self.query_one("#status", Static).update("Discovering remote directories…")
         self.query_one(SessionList).set_loading()
         self._refresh(self._refresh_generation, self.config)
+        self._start_system_refresh(include_slow=True)
 
     def _render_server_footer(self) -> None:
         self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Server: {escape(self.server_name)}")
@@ -495,6 +611,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.contexts = []
         self.selected = None
         self.inspection = None
+        self.system_status = None
+        self._system_updated = ""
+        self._system_slow_updated = ""
+        self._system_slow_stale = False
         self._active_domain = "All"
         self.sub_title = f"{name} · {self.config.root if self.config.type == 'local' else f'{self.config.user}@{self.config.host}'}"
         self._render_server_footer()
@@ -572,15 +692,16 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.exit()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"pane-decrease", "pane-increase"}:
-            return
+        if event.button.id in {"pane-decrease", "pane-increase"}:
+            self._adjust_terminals(-1 if event.button.id == "pane-decrease" else 1)
+
+    def _adjust_terminals(self, delta: int) -> None:
         field = self.query_one("#terminals", Input)
         value = field.value.strip()
         if not value.isascii() or not value.isdecimal() or int(value) < 1:
             self.query_one("#status", Static).update("Terminals must be a positive integer.")
             field.focus()
             return
-        delta = -1 if event.button.id == "pane-decrease" else 1
         field.value = str(max(1, int(value) + delta))
 
     def on_input_changed(self, event: Input.Changed) -> None:
