@@ -15,6 +15,77 @@ def write_config(path: Path) -> Path:
     return path
 
 
+def write_multi_config(path: Path) -> Path:
+    path.write_text('default_server="alpha"\n[servers.alpha]\nhost="one"\nuser="alice"\nroot="/one"\n[servers.beta]\nhost="two"\nuser="bob"\nroot="/two"\n[domains]\nallowed=["projects"]\n')
+    return path
+
+
+def test_servers_lists_configured_servers_without_connecting(monkeypatch, tmp_path):
+    monkeypatch.setattr("swm.cli.discover_contexts", lambda _: pytest.fail("must not connect"))
+    result = CliRunner().invoke(app, ["--config", str(write_multi_config(tmp_path / "c.toml")), "servers"])
+    assert result.exit_code == 0, result.output
+    assert "alpha\tone\talice\t/one\tyes" in result.stdout
+    assert "beta\ttwo\tbob\t/two\tno" in result.stdout
+
+
+@pytest.mark.parametrize(("options", "host"), [([], "one"), (["--server", "beta"], "two")])
+def test_server_selection_routes_commands(monkeypatch, tmp_path, options, host):
+    seen = []
+    monkeypatch.setattr("swm.cli.discover_contexts", lambda config: seen.append(config.host) or [])
+    result = CliRunner().invoke(app, ["--config", str(write_multi_config(tmp_path / "c.toml")), *options, "list"])
+    assert result.exit_code == 0, result.output
+    assert seen == [host]
+
+
+def test_unknown_server_does_not_connect(monkeypatch, tmp_path):
+    monkeypatch.setattr("swm.cli.discover_contexts", lambda _: pytest.fail("must not connect"))
+    result = CliRunner().invoke(app, ["--config", str(write_multi_config(tmp_path / "c.toml")), "--server", "missing", "list"])
+    assert result.exit_code != 0
+    assert "missing" in str(result.exception) or "missing" in result.output
+
+
+def test_tui_routes_request_to_switched_server(monkeypatch, tmp_path):
+    from swm.config import load_configs
+    path = write_multi_config(tmp_path / "c.toml")
+    switched = load_configs(path).select("beta")
+    item = Context.from_identifier("projects/demo", "/two", ("projects",))
+    seen = []
+
+    class FakeWorkspaceApp:
+        def __init__(self, config, **kwargs):
+            assert config.host == "one"
+            assert kwargs["server_name"] == "alpha"
+            assert set(kwargs["servers"]) == {"alpha", "beta"}
+
+        def run(self):
+            return LaunchRequest(item, lambda config, context: seen.append((config.host, context)), config=switched)
+
+    monkeypatch.setattr("swm.tui.WorkspaceApp", FakeWorkspaceApp)
+    result = CliRunner().invoke(app, ["--config", str(path), "tui"])
+    assert result.exit_code == 0, result.output
+    assert seen == [("two", item)]
+
+
+def test_tui_attach_routes_to_switched_server(monkeypatch, tmp_path):
+    from swm.config import load_configs
+    path = write_multi_config(tmp_path / "c.toml")
+    switched = load_configs(path).select("beta")
+    seen = []
+
+    class FakeWorkspaceApp:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def run(self):
+            return AttachRequest("projects/gone", SessionMode.SHELL, config=switched)
+
+    monkeypatch.setattr("swm.tui.WorkspaceApp", FakeWorkspaceApp)
+    monkeypatch.setattr("swm.cli.attach_session", lambda config, identifier, mode: seen.append((config.host, identifier, mode)))
+    result = CliRunner().invoke(app, ["--config", str(path), "--server", "alpha", "tui"])
+    assert result.exit_code == 0, result.output
+    assert seen == [("two", "projects/gone", SessionMode.SHELL)]
+
+
 def test_list_json_is_stable(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr("swm.cli.discover_contexts", lambda _: [Context.from_identifier("projects/demo", "/srv/d11", ("projects",))])
     result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), "list", "--json"])

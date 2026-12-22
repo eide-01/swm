@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from .config import DEFAULT_CONFIG_PATH, Config, load_config
+from .config import DEFAULT_CONFIG_PATH, Config, load_configs
 from .contexts import Context, parse_identifier
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
@@ -46,14 +46,26 @@ def callback(
     ctx: typer.Context,
     config: Annotated[Path, typer.Option("--config", help="Alternative TOML configuration file.")] = DEFAULT_CONFIG_PATH,
     debug: Annotated[bool, typer.Option("--debug", help="Show tracebacks for expected errors.")] = False,
+    server: Annotated[str | None, typer.Option("--server", help="Select a configured server.")] = None,
 ) -> None:
     """Load configuration once for all commands."""
     if "--help" in sys.argv or "-h" in sys.argv:
         ctx.obj = {"config": None, "debug": debug}
         return
-    ctx.obj = {"config": load_config(config), "debug": debug}
+    configs = load_configs(config)
+    selected = configs.select(server)
+    ctx.obj = {"config": selected, "configs": configs, "server_name": server or configs.default_server, "debug": debug}
     if ctx.invoked_subcommand is None:
         tui(ctx)
+
+
+@app.command("servers")
+def servers(ctx: typer.Context) -> None:
+    """List configured servers without connecting to them."""
+    configs = ctx.obj["configs"]
+    typer.echo("NAME\tHOST\tUSER\tROOT\tDEFAULT")
+    for name, config in configs.servers.items():
+        typer.echo(f"{name}\t{config.host}\t{config.user}\t{config.root}\t{'yes' if name == configs.default_server else 'no'}")
 
 
 @app.command("list")
@@ -194,12 +206,12 @@ def tui(ctx: typer.Context) -> None:
     from .tui import AttachRequest, LaunchRequest, WorkspaceApp
 
     config = _config(ctx)
-    request = WorkspaceApp(config, debug=ctx.obj["debug"]).run()
+    request = WorkspaceApp(config, debug=ctx.obj["debug"], servers=ctx.obj["configs"].servers, server_name=ctx.obj["server_name"]).run()
     try:
         if isinstance(request, LaunchRequest):
-            request.operation(config, request.context)
+            request.operation(request.config or config, request.context)
         elif isinstance(request, AttachRequest):
-            attach_session(config, request.identifier, request.mode)
+            attach_session(request.config or config, request.identifier, request.mode)
     except WorkspaceManagerError as error:
         if ctx.obj["debug"]:
             raise
