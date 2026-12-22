@@ -76,15 +76,15 @@ host = "server-alias"  # IP address, hostname, or SSH alias
 user = "remote-user"
 root = "/srv"
 
-[domains]
-allowed = ["infra", "projects", "lab"]
-
-[discovery]
-exclude = ["lab/scratch"]
+# Optional filters:
+# [domains]
+# allowed = ["infra", "projects", "lab"]
+# [discovery]
+# exclude = ["lab/scratch"]
 
 [workspace]
-default_panes = 2
-pane_rows = 2
+default_terminals = 2
+terminals_rows = 2
 agent = "pi"
 ```
 
@@ -92,11 +92,11 @@ agent = "pi"
 | --- | --- |
 | `server.host` | Remote hostname, IP address, or OpenSSH host alias. |
 | `server.user` | Remote SSH username. |
-| `server.root` | Absolute remote path containing the configured domains. |
-| `domains.allowed` | Non-empty list of allowed direct child directory names. |
-| `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
-| `workspace.default_panes` | Default minimum number of terminals; any positive integer. Defaults to `2`. |
-| `workspace.pane_rows` | Maximum number of panes per column in pane layout; any positive integer. Defaults to `2`. |
+| `server.root` | Absolute remote path containing domains. |
+| `domains.allowed` | Optional non-empty list restricting the discovered direct child domains. If omitted, all valid non-hidden direct child domains are discovered. |
+| `discovery.exclude` | Optional list of domain names or `domain/directory` identifiers to exclude from discovery. Defaults to an empty list. |
+| `workspace.default_terminals` | Default minimum number of terminals; any positive integer. Defaults to `2`. |
+| `workspace.terminals_rows` | Maximum number of terminals per column in pane layout; any positive integer. Defaults to `2`. |
 | `workspace.agent` | Executable started by the TUI's Ctrl+D action and `swm agent`. Defaults to `pi`. |
 
 For multiple servers, use named profiles instead of `[server]`:
@@ -108,7 +108,7 @@ default_server = "production"
 host = "prod-alias"
 user = "deploy"
 root = "/srv"
-domains = ["projects", "infra"]
+# Domains are discovered automatically for this source.
 exclude = ["projects/archive"]
 
 [servers.lab]
@@ -118,14 +118,16 @@ root = "/home/miche/work"
 domains = ["projects", "experiments"]
 
 [workspace]
-default_panes = 2
+default_terminals = 2
 agent = "pi"
 
 [servers.lab.workspace]
 agent = "claude"
 ```
 
-Server names are SWM identifiers, independent of SSH aliases. Global `[domains]`, `[discovery]` and `[workspace]` settings can be shared; per-server `[servers.NAME.domains]`, `[servers.NAME.discovery]` and `[servers.NAME.workspace]` tables override their individual keys. The compact `domains` and `exclude` lists shown above are alternatives for the domain and exclusion settings. Each server needs an effective non-empty `allowed` domain list. With multiple servers, set `default_server` or select one explicitly with `--server`; a single server is selected automatically. The original `[server]` configuration remains supported as the server named `default`, but cannot be mixed with `[servers]`.
+Server names are SWM identifiers, independent of SSH aliases. With `project_depth = 1`, omitting a source's domain filter discovers all valid, non-hidden directories directly under its root as domains, along with their immediate children. The source's optional `domains = [...]` restricts discovery to those domain names; `exclude = ["secrets", "lab/scratch"]` skips the entire `secrets` domain and the individual `lab/scratch` path. The equivalent per-source tables are `[servers.NAME.domains]` and `[servers.NAME.discovery]`. Exclusions are optional and default to an empty list. TOML strings must be quoted, for example `exclude = ["secrets"]`. Exclusions affect discovery only; they do not enforce filesystem permissions or prevent manually accessing a path or attaching to an existing session.
+
+For compatibility, global `[domains]` and `[discovery]` tables are still inherited by named sources, and per-source settings override their individual keys. Remove a global filter to enable automatic discovery for sources without their own filter. Global `[workspace]` settings can be overridden via `[servers.NAME.workspace]`. With multiple servers, set `default_server` or select one explicitly with `--server`; a single server is selected automatically. The original `[server]` configuration remains supported as the server named `default`, but cannot be mixed with `[servers]`.
 
 A named source can also use local directories without SSH:
 
@@ -148,9 +150,11 @@ project_depth = 0
 exclude = []
 ```
 
-In this mode domains are ignored and not required; direct child directory names are project identifiers. Exclusions must be direct child names (for example `exclude = ["archive"]`). Override any inherited domain-style exclusions with `exclude = []` if necessary. The default `project_depth = 1` retains the domain-based layout and `domain/project` exclusions. The root must always be absolute. Both layouts support local and SSH sources.
+In this mode domains are ignored and not required; direct child directory names are project identifiers. Exclusions must be direct child names (for example `exclude = ["archive"]`). Override any inherited domain-style exclusions with `exclude = []` if necessary. The default `project_depth = 1` uses the domain-based layout and supports domain or `domain/project` exclusions, with automatic domain discovery unless restricted by an allowlist. The root must always be absolute. Both layouts support local and SSH sources.
 
 An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the selected workspace source.
+
+The legacy keys `default_panes` and `pane_rows` remain supported as aliases for `default_terminals` and `terminals_rows`. Do not specify both names for the same setting in one table. Per-source overrides take precedence over global values, including when using different aliases.
 
 Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
 
@@ -230,7 +234,7 @@ swm inspect projects/example           # show shallow directory information
 swm --help
 ```
 
-`-n` / `--terminals` accepts any positive integer and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
+`-n` / `--terminals` accepts any positive integer and overrides `workspace.default_terminals`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
 
 Discovery scans the configured root to a maximum depth of two and does not use a persistent cache. Valid identifiers are `.`, an allowed `domain`, or `domain/directory`. Hidden entries, path traversal, extra separators, whitespace, and control characters in identifier components are not accepted. The remote root itself may contain spaces and other special characters.
 
@@ -240,7 +244,7 @@ Discovery scans the configured root to a maximum depth of two and does not use a
 
 SWM uses a dedicated remote tmux socket named `swm`. Server profiles that connect to the same remote user and host share that socket: different SWM profile names alone do not isolate sessions. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
 
-Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.pane_rows` panes per column. As an exception, exactly two panes are arranged side by side, regardless of `pane_rows`. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `pane_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.terminals_rows` panes per column. As an exception, exactly two panes are arranged side by side, regardless of `terminals_rows`. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `terminals_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
 
 `swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
 

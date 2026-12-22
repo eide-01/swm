@@ -93,6 +93,18 @@ def test_list_json_is_stable(monkeypatch, tmp_path: Path) -> None:
     assert result.stdout == '[{"domain": "projects", "name": "demo", "relative_path": "projects/demo", "remote_path": "/srv/d11/projects/demo"}]\n'
 
 
+def test_entrypoint_reports_invalid_toml_without_traceback(tmp_path: Path) -> None:
+    import sys
+
+    config = tmp_path / 'invalid.toml'
+    config.write_text('[servers.CX33]\nroot="/srv"\nexclude=[secrets]\n')
+    result = subprocess.run([sys.executable, '-m', 'swm.cli', '--config', str(config), 'servers'], capture_output=True, text=True)
+    assert result.returncode == 1
+    assert 'Unable to read configuration' in result.stderr
+    assert 'line 3' in result.stderr
+    assert 'Traceback' not in result.stderr and 'typer.exceptions.Exit' not in result.stderr
+
+
 def test_cli_returns_nonzero_for_bad_config(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["--config", str(tmp_path / "missing.toml"), "list"])
     assert result.exit_code != 0

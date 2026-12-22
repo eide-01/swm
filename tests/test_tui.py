@@ -301,6 +301,7 @@ def test_status_and_footer_alignment(monkeypatch) -> None:
     config = Config("server", "user", "/srv", ("projects",), frozenset())
     item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
     monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+    monkeypatch.setattr(WorkspaceApp, "_schedule_system_refresh", lambda _: None)
 
     async def scenario() -> None:
         app = WorkspaceApp(config)

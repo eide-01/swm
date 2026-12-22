@@ -28,6 +28,21 @@ def test_dashboard_format_preserves_values_and_unavailable_states():
     assert '100+ / 24h' in format_system_overview('local', SystemStatus(events=('x',) * 100), '', '').plain
 
 
+def test_status_render_tolerates_screen_teardown(monkeypatch):
+    monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda _: None)
+    monkeypatch.setattr(WorkspaceApp, '_schedule_system_refresh', lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(Config('host', 'user', '/srv', ('projects',), frozenset()))
+        async with app.run_test() as pilot:
+            await app.query_one('#system-overview-content').remove()
+            app._render_system_status('source', stale=True)
+            app.system_status = SystemStatus(cpu='10%')
+            app._render_system_status('source')
+
+    asyncio.run(scenario())
+
+
 def test_monitoring_configuration(tmp_path):
     path = tmp_path / 'config.toml'
     base = '[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["projects"]\n'

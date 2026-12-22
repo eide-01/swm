@@ -775,6 +775,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             and (not search or search in context.identifier.casefold())
         ]
 
+    def _available_domains(self) -> tuple[str, ...]:
+        if self.config.allowed_domains is not None:
+            return tuple(domain for domain in self.config.allowed_domains if domain not in self.config.excluded)
+        return tuple(sorted({context.domain for context in self.contexts if context.domain}))
+
     def _render_domain_nav(self) -> None:
         """Show the current domain filter as a compact, keyboard-first navbar."""
         nav = self.query_one("#domain-nav", Static)
@@ -782,7 +787,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if not nav.display:
             return
         items = []
-        for domain in ("All", *self.config.allowed_domains):
+        for domain in ("All", *self._available_domains()):
             label = escape(domain)
             if domain == self._active_domain:
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
@@ -869,6 +874,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         """Apply discovery results on Textual's UI thread."""
         self.contexts = contexts
         self.inspection = None
+        if self._active_domain != "All" and self._active_domain not in self._available_domains():
+            self._active_domain = "All"
         self._render_domain_nav()
         self._schedule_render()
         if self.focused is None:
@@ -934,11 +941,15 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_system_status(source)
 
     def _render_system_status(self, source: str, stale: bool = False) -> None:
+        panels = self.query("#system-overview-content")
+        if not panels:  # A background refresh can finish while the screen is closing.
+            return
+        panel = panels.first(Static)
         status = self.system_status
         if status is None:
-            self.query_one("#system-overview-content", Static).update(f"{source}\nStatus unavailable\nPress Alt+R to retry")
+            panel.update(f"{source}\nStatus unavailable\nPress Alt+R to retry")
             return
-        self.query_one("#system-overview-content", Static).update(
+        panel.update(
             format_system_overview(source, status, self._system_updated, self._system_slow_updated, stale=stale, checks_stale=self._system_slow_stale)
         )
 
@@ -1026,7 +1037,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             self._inspect(self.selected)
 
     def _change_domain(self, delta: int) -> None:
-        domains = ("All", *self.config.allowed_domains)
+        domains = ("All", *self._available_domains())
         index = domains.index(self._active_domain)
         self._active_domain = domains[(index + delta) % len(domains)]
         self.inspection = None

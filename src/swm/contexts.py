@@ -14,14 +14,14 @@ def _valid_component(value: str) -> bool:
     )
 
 
-def parse_identifier(identifier: str, allowed_domains: tuple[str, ...]) -> tuple[str, str]:
+def parse_identifier(identifier: str, allowed_domains: tuple[str, ...] | None) -> tuple[str, str]:
     """Accept the root, a domain, or one direct child of a domain."""
     if identifier == ".":
         return "", ""
     if not isinstance(identifier, str) or identifier.startswith("/") or identifier.count("/") > 1:
         raise InvalidContextError("The context must be ., <domain>, or <domain>/<context>.")
     parts = identifier.split("/")
-    if not allowed_domains:
+    if allowed_domains == ():
         if len(parts) != 1 or not _valid_component(parts[0]):
             raise InvalidContextError("The context must be . or a direct child of the root.")
         return "", parts[0]
@@ -29,7 +29,7 @@ def parse_identifier(identifier: str, allowed_domains: tuple[str, ...]) -> tuple
     name = parts[1] if len(parts) == 2 else domain
     if not _valid_component(domain) or not _valid_component(name):
         raise InvalidContextError("The context identifier contains invalid components.")
-    if domain not in allowed_domains:
+    if allowed_domains is not None and domain not in allowed_domains:
         raise InvalidContextError(f"Domain is not allowed: {domain}.")
     return domain, name
 
@@ -52,7 +52,7 @@ class Context:
         return f"{self.domain}: {self.name}"
 
     @classmethod
-    def from_path(cls, path: str, root: str, allowed_domains: tuple[str, ...]) -> "Context":
+    def from_path(cls, path: str, root: str, allowed_domains: tuple[str, ...] | None) -> "Context":
         """Represent an absolute manual path, reusing discovered identities where possible."""
         if not isinstance(path, str) or not path.startswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in path):
             raise InvalidContextError("The path must be absolute and contain no control characters.")
@@ -70,7 +70,7 @@ class Context:
         return cls("", p.name or "/", path, path)
 
     @classmethod
-    def from_identifier(cls, identifier: str, root: str, allowed_domains: tuple[str, ...]) -> "Context":
+    def from_identifier(cls, identifier: str, root: str, allowed_domains: tuple[str, ...] | None) -> "Context":
         """Create a safe context and guarantee it stays below the configured root."""
         domain, name = parse_identifier(identifier, allowed_domains)
         root_path = PurePosixPath(root)

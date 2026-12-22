@@ -29,7 +29,7 @@ class Config:
     host: str
     user: str
     root: str
-    allowed_domains: tuple[str, ...]
+    allowed_domains: tuple[str, ...] | None
     excluded: frozenset[str]
     default_panes: int = 2
     agent: str = "pi"
@@ -45,6 +45,17 @@ def _string(data: dict[str, Any], key: str, section: str) -> str:
     if not isinstance(value, str) or not value.strip() or any(ord(char) < 32 for char in value):
         raise ConfigurationError(f"Invalid configuration: {section}.{key} is required.")
     return value.strip()
+
+
+def _normalize_workspace(workspace: dict[str, Any]) -> dict[str, Any]:
+    """Normalize legacy names before merging global and per-source settings."""
+    result = dict(workspace)
+    for old, new in (("default_panes", "default_terminals"), ("pane_rows", "terminals_rows")):
+        if old in result:
+            if new in result:
+                raise ConfigurationError(f"Invalid configuration: workspace.{old} and workspace.{new} cannot both be set in the same table.")
+            result[new] = result.pop(old)
+    return result
 
 
 @dataclass(frozen=True)
@@ -108,6 +119,8 @@ def load_configs(path: Path = DEFAULT_CONFIG_PATH) -> ServerConfigs:
                     override = {**override, "exclude": server["exclude"]}
                 if not isinstance(base, dict) or not isinstance(override, dict):
                     raise ConfigurationError(f"Invalid configuration: {section} must be a table.")
+                if section == "workspace":
+                    base, override = _normalize_workspace(base), _normalize_workspace(override)
                 effective[section] = {**base, **override}
             servers[name] = _parse_config(effective)
     default = raw.get("default_server", next(iter(servers)) if len(servers) == 1 else None)
@@ -134,19 +147,24 @@ def _parse_config(raw: dict[str, Any]) -> Config:
     if type(project_depth) is not int or project_depth not in (0, 1):
         raise ConfigurationError("Invalid configuration: server.project_depth must be 0 or 1.")
     allowed = domains.get("allowed")
-    if project_depth == 1 and (not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed)):
-        raise ConfigurationError("Invalid configuration: domains.allowed cannot be empty.")
-    allowed_domains = tuple(item.strip() for item in allowed) if project_depth == 1 else ()
-    if len(set(allowed_domains)) != len(allowed_domains) or any(not item or "/" in item or "\\" in item or item in {".", ".."} for item in allowed_domains):
-        raise ConfigurationError("Invalid configuration: allowed domains are invalid.")
+    if project_depth == 0:
+        allowed_domains = ()
+    elif allowed is None:
+        allowed_domains = None  # Discover all valid domains dynamically.
+    elif not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed):
+        raise ConfigurationError("Invalid configuration: domains.allowed must be a non-empty list when provided.")
+    else:
+        allowed_domains = tuple(item.strip() for item in allowed)
+        if len(set(allowed_domains)) != len(allowed_domains) or any(not item or "/" in item or "\\" in item or item in {".", ".."} for item in allowed_domains):
+            raise ConfigurationError("Invalid configuration: allowed domains are invalid.")
     excluded_raw = discovery.get("exclude", [])
     if not isinstance(excluded_raw, list) or not all(isinstance(item, str) for item in excluded_raw):
         raise ConfigurationError("Invalid configuration: discovery.exclude must be a list.")
     try:
         for item in excluded_raw:
             domain, name = parse_identifier(item, allowed_domains)
-            if project_depth == 1 and (not domain or item == domain):
-                raise InvalidContextError("Exclusions must use the form <domain>/<context>.")
+            if project_depth == 1 and not domain:
+                raise InvalidContextError("Exclusions must name a domain or use the form <domain>/<context>.")
             if project_depth == 0 and item == ".":
                 raise InvalidContextError("Exclusions must name a direct child of the root.")
         excluded = frozenset(excluded_raw)
@@ -155,12 +173,13 @@ def _parse_config(raw: dict[str, Any]) -> Config:
     workspace = raw.get("workspace", {})
     if not isinstance(workspace, dict):
         raise ConfigurationError("Invalid configuration: workspace must be a table.")
-    default_panes = workspace.get("default_panes", 2)
+    workspace = _normalize_workspace(workspace)
+    default_panes = workspace.get("default_terminals", 2)
     if type(default_panes) is not int or default_panes < 1:
-        raise ConfigurationError("Invalid configuration: workspace.default_panes must be a positive integer.")
-    pane_rows = workspace.get("pane_rows", 2)
+        raise ConfigurationError("Invalid configuration: workspace.default_terminals must be a positive integer.")
+    pane_rows = workspace.get("terminals_rows", 2)
     if type(pane_rows) is not int or pane_rows < 1:
-        raise ConfigurationError("Invalid configuration: workspace.pane_rows must be a positive integer.")
+        raise ConfigurationError("Invalid configuration: workspace.terminals_rows must be a positive integer.")
     agent = workspace.get("agent", "pi")
     if not valid_agent(agent):
         raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")

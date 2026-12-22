@@ -229,10 +229,10 @@ def main() -> None:
         if "--debug" in sys.argv:
             raise
         typer.echo(f"Error: {error}", err=True)
-        raise typer.Exit(code=1)
+        raise SystemExit(1) from None
     except KeyboardInterrupt:
         typer.echo("Operation cancelled.", err=True)
-        raise typer.Exit(code=130)
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":
