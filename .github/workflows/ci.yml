@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes python3-venv tmux
+      - name: Install and test
+        run: |
+          python3 -m venv /tmp/swm-test-venv
+          /tmp/swm-test-venv/bin/python -m pip install --upgrade pip
+          /tmp/swm-test-venv/bin/python -m pip install '.[dev]'
+          /tmp/swm-test-venv/bin/python -m pytest

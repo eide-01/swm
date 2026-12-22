@@ -1,6 +1,6 @@
 # SWM — SSH Workspace Manager
 
-SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. It discovers configured workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
+SWM is a keyboard-first terminal interface and CLI for working in local or SSH-accessible directories. Configure multiple sources and work with one active source at a time. SWM discovers workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the selected source.
 
 Each workspace can have a shell session and a separate session for each agent. Disconnecting SSH does not end those sessions: reconnect later and continue where you left off.
 
@@ -30,10 +30,11 @@ SSH connections use encrypted keepalive probes every 30 seconds, with a limit of
 
 ### Ubuntu package
 
-GitHub Actions runs tests on pull requests and builds an Ubuntu 26.04 amd64 `.deb` on pushes to `main` and manual workflow runs. Download the `swm-deb` artifact from a successful package build, then install it:
+When a release with a `.deb` is available, download it and `SHA256SUMS` from the GitHub Release. The release workflow is being introduced and publication has not yet been verified end to end; see [GIT.md](GIT.md). Packages target Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
 
 ```bash
-sudo apt install ./swm_0.1.0_amd64.deb
+sha256sum --check SHA256SUMS
+sudo apt install ./swm_0.2.0_amd64.deb
 swm --help
 ```
 
@@ -76,14 +77,15 @@ host = "server-alias"  # IP address, hostname, or SSH alias
 user = "remote-user"
 root = "/srv"
 
-[domains]
-allowed = ["infra", "projects", "lab"]
-
-[discovery]
-exclude = ["lab/scratch"]
+# Optional filters:
+# [domains]
+# allowed = ["infra", "projects", "lab"]
+# [discovery]
+# exclude = ["lab/scratch"]
 
 [workspace]
-default_panes = 2
+default_terminals = 2
+terminals_rows = 2
 agent = "pi"
 ```
 
@@ -91,13 +93,69 @@ agent = "pi"
 | --- | --- |
 | `server.host` | Remote hostname, IP address, or OpenSSH host alias. |
 | `server.user` | Remote SSH username. |
-| `server.root` | Absolute remote path containing the configured domains. |
-| `domains.allowed` | Non-empty list of allowed direct child directory names. |
-| `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
-| `workspace.default_panes` | Default minimum number of terminals, from 1 to 4. Defaults to `2`. |
-| `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
+| `server.root` | Absolute remote path containing domains. |
+| `domains.allowed` | Optional non-empty list restricting the discovered direct child domains. If omitted, all valid non-hidden direct child domains are discovered. |
+| `discovery.exclude` | Optional list of domain names or `domain/directory` identifiers to exclude from discovery. Defaults to an empty list. |
+| `workspace.default_terminals` | Default minimum number of terminals; any positive integer. Defaults to `2`. |
+| `workspace.terminals_rows` | Maximum number of terminals per column in pane layout; any positive integer. Defaults to `2`. |
+| `workspace.agent` | Executable started by the TUI's Ctrl+D action and `swm agent`. Defaults to `pi`. |
 
-An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
+For multiple servers, use named profiles instead of `[server]`:
+
+```toml
+default_server = "production"
+
+[servers.production]
+host = "prod-alias"
+user = "deploy"
+root = "/srv"
+# Domains are discovered automatically for this source.
+exclude = ["projects/archive"]
+
+[servers.lab]
+host = "lab-alias"
+user = "example-user"
+root = "/home/example-user/work"
+domains = ["projects", "experiments"]
+
+[workspace]
+default_terminals = 2
+agent = "pi"
+
+[servers.lab.workspace]
+agent = "claude"
+```
+
+Server names are SWM identifiers, independent of SSH aliases. With `project_depth = 1`, omitting a source's domain filter discovers all valid, non-hidden directories directly under its root as domains, along with their immediate children. The source's optional `domains = [...]` restricts discovery to those domain names; `exclude = ["secrets", "lab/scratch"]` skips the entire `secrets` domain and the individual `lab/scratch` path. The equivalent per-source tables are `[servers.NAME.domains]` and `[servers.NAME.discovery]`. Exclusions are optional and default to an empty list. TOML strings must be quoted, for example `exclude = ["secrets"]`. Exclusions affect discovery only; they do not enforce filesystem permissions or prevent manually accessing a path or attaching to an existing session.
+
+For compatibility, global `[domains]` and `[discovery]` tables are still inherited by named sources, and per-source settings override their individual keys. Remove a global filter to enable automatic discovery for sources without their own filter. Global `[workspace]` settings can be overridden via `[servers.NAME.workspace]`. With multiple servers, set `default_server` or select one explicitly with `--server`; a single server is selected automatically. The original `[server]` configuration remains supported as the server named `default`, but cannot be mixed with `[servers]`.
+
+A named source can also use local directories without SSH:
+
+```toml
+[servers.local]
+type = "local"
+root = "/home/example-user"
+domains = ["projects"]
+```
+
+This discovers directories under `/home/example-user/projects` and runs commands and managed tmux sessions on the local machine. Install `tmux` locally, along with any agent you want to launch. Local sources do not require `host` or `user`; SSH sources default to `type = "ssh"` and keep their existing configuration. Select the source with `swm --server local` or from the TUI selector.
+
+When project directories are direct children of the root rather than inside domains, set `project_depth = 0` on the source:
+
+```toml
+[servers.local-projects]
+type = "local"
+root = "/home/example-user/projects"
+project_depth = 0
+exclude = []
+```
+
+In this mode domains are ignored and not required; direct child directory names are project identifiers. Exclusions must be direct child names (for example `exclude = ["archive"]`). Override any inherited domain-style exclusions with `exclude = []` if necessary. The default `project_depth = 1` uses the domain-based layout and supports domain or `domain/project` exclusions, with automatic domain discovery unless restricted by an allowlist. The root must always be absolute. Both layouts support local and SSH sources.
+
+An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the selected workspace source.
+
+The legacy keys `default_panes` and `pane_rows` remain supported as aliases for `default_terminals` and `terminals_rows`. Do not specify both names for the same setting in one table. Per-source overrides take precedence over global values, including when using different aliases.
 
 Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
 
@@ -106,6 +164,8 @@ swm --config /path/to/config.toml
 swm --config /path/to/config.toml list
 ```
 
+In the TUI, open Commands with `Ctrl+P` and choose **Edit configuration** to edit the local configuration file used for the current invocation. SWM uses `$VISUAL`, then `$EDITOR`, or `nano` if neither is set; the editor must run in the terminal. After the editor exits, SWM validates the saved file. Restart SWM to apply valid changes. If validation fails, the current in-memory configuration remains active; reopen the file to correct it before restarting.
+
 ## Start the terminal interface
 
 ```bash
@@ -113,28 +173,51 @@ swm
 # equivalent: swm tui
 ```
 
-The directory list appears on the left. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas stack vertically. Search and the pane-count field sit above the work areas.
+The left column groups search, pane count, domain filters, and directories. Managed sessions and on-demand directory information appear on the right. On terminals narrower than 100 columns, these areas and System Status stack in a single scrollable column, with panels sized to their contents.
 
 | Focus | Key | Action |
 | --- | --- | --- |
-| Any list | `Tab` / `Shift+Tab` | Move between focusable controls. |
-| Directory list | Up / Down | Select a directory. |
-| Directory list | `Enter` | Open or resume its shell session. |
-| Directory list | `Space` | Open or resume its configured agent session. |
-| Directory list | `i` | Inspect the selected directory. |
-| Pane-count field | `1`–`4`, then `Enter` | Set the minimum pane count and open the selected directory's shell. |
+| Workspace | `Tab` / `Shift+Tab` | Cycle through search, terminals, sessions, and System Status (or in reverse). On narrow terminals, the focused area is brought into view. |
+| Search, terminals, directory list | Up / Down | Select a directory. |
+| Search, terminals, directory list | `Enter` | Open or resume the selected directory's shell session. |
+| Search, terminals, directory list | `Ctrl+D` | Open or resume its configured agent session. |
+| Workspace | `Alt+N` | Open a directory by path on a configured source. |
+| Search, terminals, directory list | `Alt+I` | Inspect the selected directory. |
+| Pane-count field | Positive integer, then `Enter` | Set the pane count and open the selected directory's shell. |
 | Session list | `Enter` | Attach to the selected existing session. |
-| Lists | Left / Right | Cycle through all domains and the configured domains. |
-| Lists | `r` / `q` | Refresh / quit. |
+| Directory list | Left / Right | Cycle through all domains and the configured domains. |
+| Search, terminals | `Alt+Left` / `Alt+Right` | Cycle domains while keeping the input focused. |
+| Session list | Up / Down | Select a session; horizontal arrows do not change domains. |
+| Workspace | `Alt+R` / `Alt+Q` | Refresh / quit. |
+| Workspace | `Ctrl+O` | Select the active source. |
+| Workspace | `Alt+M` | Open System Status (also available on narrow terminals). |
+| System Status | `Alt+E` | View recent error and critical events when System Status is focused, or from the System Status dialog. |
 
-Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+Search filters directory identifiers. In the search and terminals fields, Up and Down navigate directories, Left and Right edit the input, and Alt+Left/Right change domains; Enter opens the selected directory. Global Alt shortcuts and directory shortcuts work from either input without consuming ordinary typed letters; directory shortcuts are inactive while sessions are focused. Unmodified letter shortcuts remain available when a list has focus. The information panel can be scrolled with the mouse when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+
+**System Status** reports CPU utilization (sampled over a short interval), load averages, RAM, uptime and the filesystem containing the configured root for the selected local or SSH source. It refreshes in the background on startup, source changes and `r`, and automatically every 10 seconds for system metrics and every 300 seconds for updates and events. The last successful values remain visible and are marked stale if a refresh fails. Linux is supported; unavailable fields are shown explicitly. On apt-based systems, the update count uses the existing package lists and may be stale; SWM never refreshes them. Other package managers are not currently supported.
+
+Set the intervals in seconds globally using `[system_status]`, or per source using `[servers.NAME.system_status]` (positive integers):
+
+```toml
+[system_status]
+interval = 10
+slow_interval = 300
+```
+
+Critical events are the latest 100 journal entries visible to the current user from the last 24 hours, at error priority or higher. A count of `100+` means the list reached its limit; it does not mean the issues are still active. The journal may be absent, restricted, or only partially visible to the current user. Output is bounded and not stored by SWM. Collection runs without sudo and never installs updates or changes the system.
+
+The path dialog accepts absolute paths and `~/` paths, including spaces, on any configured local or SSH source. Paths may be outside the discovery root. Enter opens a shell, Ctrl+D opens the configured agent, and Esc cancels. The directory must exist and be accessible. Manual sessions appear in the session list and can be reattached.
 
 Opening a workspace closes the TUI before SSH takes over the terminal. The TUI does not reopen automatically after you detach or exit; run `swm` again to return.
 
 ## CLI reference
 
 ```bash
-swm list                               # discover directories
+swm servers                            # list configured servers without connecting
+swm --server lab list                  # use a specific server
+swm --server production open projects/example
+swm list                               # discover directories on the active server
 swm list --json                        # machine-readable directory list
 swm refresh                            # run discovery again
 swm open                               # choose a directory interactively
@@ -152,7 +235,7 @@ swm inspect projects/example           # show shallow directory information
 swm --help
 ```
 
-`-n` / `--terminals` accepts 1–4 and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
+`-n` / `--terminals` accepts any positive integer and overrides `workspace.default_terminals`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
 
 Discovery scans the configured root to a maximum depth of two and does not use a persistent cache. Valid identifiers are `.`, an allowed `domain`, or `domain/directory`. Hidden entries, path traversal, extra separators, whitespace, and control characters in identifier components are not accepted. The remote root itself may contain spaces and other special characters.
 
@@ -160,9 +243,9 @@ Discovery scans the configured root to a maximum depth of two and does not use a
 
 ## Persistent sessions
 
-SWM uses a dedicated remote tmux socket named `swm`. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
+SWM uses a dedicated remote tmux socket named `swm`. Server profiles that connect to the same remote user and host share that socket: different SWM profile names alone do not isolate sessions. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
 
-Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. When pane layout grows to two panes, they are side by side; four panes form a 2×2 grid. A workspace that already has enough panes keeps its existing layout. If a window is too small to create the requested layout, SWM reports an error.
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.terminals_rows` panes per column. As an exception, exactly two panes are arranged side by side, regardless of `terminals_rows`. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `terminals_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
 
 `swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
 
@@ -188,7 +271,9 @@ python -m pytest -ra
 
 Unit tests mock SSH. When tmux is available, integration tests use an isolated temporary socket to exercise session creation, reuse, layouts, concurrency, and attach/detach. Agent tests use temporary executables rather than real coding agents. The isolated SSH integration test starts its own loopback server and temporary credentials when its prerequisites are available; otherwise it is skipped. It does not connect to a user's server.
 
-A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself. See [the package verification report](docs/verifica-pacchetto-deb.md) for details and limitations.
+### CI and releases
+
+See [GIT.md](GIT.md) for the transition to a single stable branch, pull requests, CI, tag validation, package publication and current verification status.
 
 ## Scope
 

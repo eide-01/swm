@@ -39,8 +39,9 @@ def test_tui_uses_configured_panes_and_agent(monkeypatch):
         async with app.run_test(size=(120, 35)) as pilot:
             app._apply_refresh([item])
             assert app.query_one('#terminals').value == '4'
-            assert 'codex' in str(app.query_one('#directory-title').render())
-            await pilot.press('space')
+            assert str(app.query_one('#directory-title').render()) == 'DEFAULT:/srv'
+            assert app.config.agent == 'codex'
+            await pilot.press('ctrl+d')
             assert seen[0][1].func is launch_agent
             assert seen[0][1].keywords['terminals'] == 4
     asyncio.run(scenario())

@@ -47,7 +47,7 @@ class SessionInfo:
 # Suppress only tmux's two known diagnostics for a missing server/socket.
 # Other failures (including missing tmux, permissions and SSH failures) survive.
 _LIST = r'''set -eu
-command -v tmux >/dev/null 2>&1 || { echo "tmux is required on the remote server." >&2; exit 127; }
+command -v tmux >/dev/null 2>&1 || { echo "tmux is required on the workspace source." >&2; exit 127; }
 err=$(mktemp)
 trap 'rm -f "$err"' EXIT HUP INT TERM
 if tmux -L swm list-sessions -F '#{session_name}	#{@swm_identifier}	#{@swm_mode}	#{session_attached}' 2>"$err"; then
@@ -76,7 +76,10 @@ def list_sessions(config: Config) -> list[SessionInfo]:
         name, identifier, mode_text, attached = parts
         try:
             mode = SessionMode(mode_text)
-            context = Context.from_identifier(identifier, config.root, config.allowed_domains)
+            context = (Context.from_path(identifier, config.root, config.allowed_domains) if identifier.startswith("/")
+                       else Context.from_identifier(identifier, config.root, config.allowed_domains))
+            if context.identifier != identifier:
+                continue
         except (ValueError, InvalidContextError):
             continue
         if not attached.isascii() or not attached.isdecimal() or name != session_name(context, agent=mode.value):
@@ -89,7 +92,7 @@ _ATTACH = r'''set -eu
 session=$1
 identifier=$2
 mode=$3
-command -v tmux >/dev/null 2>&1 || { echo "tmux is required on the remote server." >&2; exit 127; }
+command -v tmux >/dev/null 2>&1 || { echo "tmux is required on the workspace source." >&2; exit 127; }
 metadata=$(tmux -L swm display-message -p -t "=$session:" '#{@swm_identifier} #{@swm_mode}') || {
     echo "Managed tmux session not found: $identifier ($mode)." >&2
     exit 1
@@ -105,10 +108,14 @@ exec tmux -L swm attach-session -t "=$session"
 def attach_session(config: Config, identifier: str, mode: SessionMode | str = SessionMode.SHELL) -> int:
     """Attach exactly to an existing managed session without creating one."""
     mode = SessionMode(mode)
-    context = Context.from_identifier(identifier, config.root, config.allowed_domains)
+    context = (Context.from_path(identifier, config.root, config.allowed_domains) if identifier.startswith("/")
+               else Context.from_identifier(identifier, config.root, config.allowed_domains))
+    if context.identifier != identifier:
+        raise InvalidContextError("Invalid manual session identifier.")
     name = session_name(context, agent=mode.value)
     command = shlex.join(["sh", "-c", _ATTACH, "swm-attach", name, identifier, mode.value])
     status = run_ssh_interactive(config, command)
     if status:
-        raise SSHError(f"Unable to attach to session {identifier} ({mode.value}); SSH/tmux exited with status {status}.")
+        transport = "tmux" if config.type == "local" else "SSH/tmux"
+        raise SSHError(f"Unable to attach to session {identifier} ({mode.value}); {transport} exited with status {status}.")
     return status

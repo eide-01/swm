@@ -1,14 +1,18 @@
+# Single-server configuration. For multiple named servers, see the README.
 [server]
 host = "server-alias"
 user = "remote-user"
 root = "/srv"
 
-[domains]
-allowed = ["infra", "projects", "lab"]
-
-[discovery]
-exclude = []
+# Optional: restrict discovery to named domains instead of discovering all.
+# [domains]
+# allowed = ["infra", "projects", "lab"]
+#
+# Optional: hide individual domain/project paths.
+# [discovery]
+# exclude = ["lab/scratch"]
 
 [workspace]
-default_panes = 2
+default_terminals = 2
+terminals_rows = 2
 agent = "pi" # pi, opencode, codex, or claude

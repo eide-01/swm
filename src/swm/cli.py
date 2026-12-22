@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from .config import DEFAULT_CONFIG_PATH, Config, load_config
+from .config import DEFAULT_CONFIG_PATH, Config, load_configs
 from .contexts import Context, parse_identifier
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
@@ -46,14 +46,28 @@ def callback(
     ctx: typer.Context,
     config: Annotated[Path, typer.Option("--config", help="Alternative TOML configuration file.")] = DEFAULT_CONFIG_PATH,
     debug: Annotated[bool, typer.Option("--debug", help="Show tracebacks for expected errors.")] = False,
+    server: Annotated[str | None, typer.Option("--server", help="Select a configured server.")] = None,
 ) -> None:
     """Load configuration once for all commands."""
     if "--help" in sys.argv or "-h" in sys.argv:
         ctx.obj = {"config": None, "debug": debug}
         return
-    ctx.obj = {"config": load_config(config), "debug": debug}
+    configs = load_configs(config)
+    selected = None if ctx.invoked_subcommand == "servers" and server is None else configs.select(server)
+    ctx.obj = {"config": selected, "configs": configs, "server_name": server or configs.default_server, "config_path": config.absolute(), "debug": debug}
     if ctx.invoked_subcommand is None:
         tui(ctx)
+
+
+@app.command("servers")
+def servers(ctx: typer.Context) -> None:
+    """List configured servers without connecting to them."""
+    configs = ctx.obj["configs"]
+    typer.echo("NAME\tHOST\tUSER\tROOT\tDEFAULT")
+    for name, config in configs.servers.items():
+        host = "(local)" if config.type == "local" else config.host
+        user = "-" if config.type == "local" else config.user
+        typer.echo(f"{name}\t{host}\t{user}\t{config.root}\t{'yes' if name == configs.default_server else 'no'}")
 
 
 @app.command("list")
@@ -93,7 +107,7 @@ def _select_context(config: Config) -> Context | None:
 def open_context(
     ctx: typer.Context,
     identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of remote terminals."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of remote terminals."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Open or resume a persistent remote shell workspace."""
@@ -118,7 +132,7 @@ def open_context(
 def agent(
     ctx: typer.Context,
     identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of terminals; additional terminals are shells."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Start or resume the configured agent in remote tmux."""
@@ -132,7 +146,7 @@ def agent(
 def opencode(
     ctx: typer.Context,
     identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of terminals; additional terminals are shells."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Start or resume OpenCode in persistent remote tmux."""
@@ -194,12 +208,12 @@ def tui(ctx: typer.Context) -> None:
     from .tui import AttachRequest, LaunchRequest, WorkspaceApp
 
     config = _config(ctx)
-    request = WorkspaceApp(config, debug=ctx.obj["debug"]).run()
+    request = WorkspaceApp(config, debug=ctx.obj["debug"], servers=ctx.obj["configs"].servers, server_name=ctx.obj["server_name"], config_path=ctx.obj["config_path"]).run()
     try:
         if isinstance(request, LaunchRequest):
-            request.operation(config, request.context)
+            request.operation(request.config or config, request.context)
         elif isinstance(request, AttachRequest):
-            attach_session(config, request.identifier, request.mode)
+            attach_session(request.config or config, request.identifier, request.mode)
     except WorkspaceManagerError as error:
         if ctx.obj["debug"]:
             raise
@@ -215,10 +229,10 @@ def main() -> None:
         if "--debug" in sys.argv:
             raise
         typer.echo(f"Error: {error}", err=True)
-        raise typer.Exit(code=1)
+        raise SystemExit(1) from None
     except KeyboardInterrupt:
         typer.echo("Operation cancelled.", err=True)
-        raise typer.Exit(code=130)
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":

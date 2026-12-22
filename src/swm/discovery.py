@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 
 from .config import Config
@@ -17,7 +18,9 @@ def parse_discovery_output(output: str, config: Config) -> list[Context]:
         identifier = raw_line.strip()
         if identifier.startswith("./"):
             identifier = identifier[2:] or "."
-        if not identifier or (identifier != "." and identifier.startswith(".")) or "/." in identifier or identifier in config.excluded:
+        if not identifier or (identifier != "." and identifier.startswith(".")) or "/." in identifier:
+            continue
+        if any(identifier == excluded or identifier.startswith(excluded + "/") for excluded in config.excluded):
             continue
         try:
             context = Context.from_identifier(identifier, config.root, config.allowed_domains)
@@ -29,9 +32,20 @@ def parse_discovery_output(output: str, config: Config) -> list[Context]:
 
 def discover_contexts(config: Config) -> list[Context]:
     """Execute exactly one shallow remote scan; no results are cached."""
-    command = f"find {shlex.quote(config.root)} -maxdepth 2 -type d -printf './%P\\n'"
+    max_depth = config.project_depth + 1
+    command = f"find {shlex.quote(config.root)} -maxdepth {max_depth}"
+    if config.excluded:
+        # find -path uses glob patterns: escape metacharacters in literal paths.
+        patterns = []
+        for identifier in sorted(config.excluded):
+            path = config.root.rstrip("/") + "/" + identifier
+            pattern = re.sub(r"([\\\\*?\[\]])", r"\\\1", path)
+            patterns.append(f"-path {shlex.quote(pattern)}")
+        command += " \\( " + " -o ".join(patterns) + " \\) -prune -o"
+    command += " -type d -printf './%P\\n'"
     try:
         result = run_ssh(config, command)
     except SSHError as error:
-        raise DiscoveryError(f"Remote discovery failed: {error}") from error
+        location = "Local" if config.type == "local" else "Remote"
+        raise DiscoveryError(f"{location} discovery failed: {error}") from error
     return parse_discovery_output(result.stdout, config)

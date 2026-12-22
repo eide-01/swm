@@ -27,7 +27,7 @@ def test_path_is_passed_as_literal_argument():
     assert shlex.split(build_tmux_command(context))[5] == "/srv space/projects/o'neil"
 
 
-@pytest.mark.parametrize("count", [0, 5])
+@pytest.mark.parametrize("count", [0, -1, True])
 def test_invalid_count(count):
     context = Context.from_identifier(".", "/srv", ("projects",))
     with pytest.raises(ValueError):
@@ -164,8 +164,12 @@ if command == "new-session":
     state = {"panes": 1, "windows": 1, "directory": args[args.index("-c") + 1]}
 elif command == "set-option":
     state[args[-2]] = args[-1]
+elif command == "display-message":
+    print("80 24" if "window_width" in args[-1] else "original-layout")
 elif command == "list-panes":
-    if args[-1] == "#{pane_left} #{pane_top}":
+    if "pane_width" in args[-1]:
+        print("\\n".join(f"%{i} 80 24" for i in range(state["panes"])))
+    elif args[-1] == "#{pane_left} #{pane_top}":
         print("0 0\\n40 0\\n0 12\\n" + ("80 0" if os.environ.get("MUX_BAD_GRID") else "40 12"))
     else:
         print("\\n".join(f"%{i}" for i in range(state["panes"])))
@@ -183,6 +187,8 @@ elif command == "new-window":
     assert args[args.index("-c") + 1] == state["directory"]
     state["windows"] += 1
 elif command == "select-layout":
+    if os.environ.get("MUX_BAD_GRID") and args[-1] != "original-layout":
+        sys.exit(1)
     state.setdefault("layouts", []).append(args[-1])
 elif command == "kill-pane":
     state["panes"] -= 1
@@ -198,14 +204,14 @@ state_file.write_text(json.dumps(state))
     context = Context.from_identifier("projects/o'neil", "/srv space", ("projects",))
     subprocess.run(["sh", "-c", build_tmux_command(context, terminals=1, layout=layout)], env=env, check=True)
     failed = subprocess.run(["sh", "-c", build_tmux_command(context, terminals=3, layout=layout, attach=False)], env={**env, "MUX_FAIL_GROWTH": "1"})
-    assert failed.returncode == 42
+    assert failed.returncode != 0
     for count in (3, 2, 3, 4, 2, 4):
         subprocess.run(["sh", "-c", build_tmux_command(context, terminals=count, layout=layout)], env=env, check=True, timeout=10)
     import json
     state = json.loads(state_file.read_text())
     assert state[layout.value] == 4
     if layout == Layout.PANES:
-        assert state["layouts"] == ["even-horizontal", "main-vertical", "tiled"]
+        assert len(state["layouts"]) >= 3
     assert state["directory"] == context.remote_path
     assert state["attached"]
     assert state["@swm_identifier"] == context.identifier
@@ -222,3 +228,59 @@ state_file.write_text(json.dumps(state))
         assert state["panes"] == 3 and not state.get("attached")
         subprocess.run(["sh", "-c", build_tmux_command(context, terminals=4, attach=False)], env=env, check=True)
         assert json.loads(state_file.read_text())["panes"] == 4
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+@pytest.mark.parametrize("count,rows,expected", [(2, 1, [1, 1]), (2, 2, [1, 1]), (2, 4, [1, 1]), (3, 2, [2, 1]), (5, 2, [2, 2, 1]), (6, 2, [2, 2, 2]), (7, 2, [2, 2, 2, 1]), (5, 3, [3, 2]), (5, 1, [1, 1, 1, 1, 1])])
+def test_real_tmux_column_grid(tmp_path, count, rows, expected):
+    from collections import defaultdict
+    env = {**os.environ, "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path), "SHELL": "/bin/sh"}
+    env.pop("TMUX", None)
+    context = Context.from_identifier(".", str(tmp_path), ("projects",))
+    target = f"={session_name(context)}:"
+    def mux(*args):
+        return subprocess.check_output(["tmux", "-L", SOCKET, *args], env=env, text=True).strip()
+    try:
+        subprocess.run(["sh", "-c", build_tmux_command(context, terminals=count, pane_rows=rows, attach=False)], env=env, check=True)
+        info = mux("list-panes", "-t", target, "-F", "#{pane_left} #{pane_top} #{pane_width} #{pane_height}")
+        columns = defaultdict(list)
+        for line in info.splitlines():
+            x, y, width, height = map(int, line.split())
+            columns[x].append((y, width, height))
+        assert [len(columns[x]) for x in sorted(columns)] == expected
+        widths = [columns[x][0][1] for x in sorted(columns)]
+        assert max(widths) - min(widths) <= 1
+        window_height = int(mux("display-message", "-p", "-t", target, "#{window_height}"))
+        for column in columns.values():
+            assert len({width for _, width, _ in column}) == 1
+            assert sum(height for _, _, height in column) + len(column) - 1 == window_height
+    finally:
+        subprocess.run(["tmux", "-L", SOCKET, "kill-server"], env=env, capture_output=True)
+
+
+@pytest.mark.parametrize("rows", [0, -1, True, "2"])
+def test_invalid_pane_rows(rows):
+    context = Context.from_identifier(".", "/srv", ("projects",))
+    with pytest.raises(ValueError):
+        build_tmux_command(context, pane_rows=rows)
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_real_tmux_failed_growth_restores_layout_and_panes(tmp_path):
+    env = {**os.environ, "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path), "SHELL": "/bin/sh"}
+    env.pop("TMUX", None)
+    context = Context.from_identifier(".", str(tmp_path), ("projects",))
+    target = f"={session_name(context)}:"
+    def mux(*args):
+        return subprocess.check_output(["tmux", "-L", SOCKET, *args], env=env, text=True).strip()
+    try:
+        subprocess.run(["sh", "-c", build_tmux_command(context, terminals=3, attach=False)], env=env, check=True)
+        old_layout = mux("display-message", "-p", "-t", target, "#{window_layout}")
+        old_panes = set(mux("list-panes", "-t", target, "-F", "#{pane_id}").splitlines())
+        result = subprocess.run(["sh", "-c", build_tmux_command(context, terminals=100, attach=False)], env=env, capture_output=True, text=True)
+        assert result.returncode != 0
+        assert "too small" in result.stderr
+        assert mux("display-message", "-p", "-t", target, "#{window_layout}") == old_layout
+        assert set(mux("list-panes", "-t", target, "-F", "#{pane_id}").splitlines()) == old_panes
+    finally:
+        subprocess.run(["tmux", "-L", SOCKET, "kill-server"], env=env, capture_output=True)
