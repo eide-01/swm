@@ -409,7 +409,7 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
             await pilot.press("escape")
             app.action_show_help_panel()
             await pilot.pause()
-            keys = str(app.query_one("#keys-list").render())
+            keys = str(app.screen.query_one("#keys-list").render())
             assert "Alt+E  Errors" in keys and "Enter  Attach" in keys
             assert f"Ctrl+D  Open {config.agent}" in keys
 
@@ -418,6 +418,7 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
 
 def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
     from textual.command import CommandInput, CommandList, CommandPalette
+    from swm.tui import KeysScreen
 
     config = Config("server", "user", "/srv", ("projects",), frozenset())
     item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
@@ -444,19 +445,34 @@ def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
             assert "Keys" in str(commands.get_option_at_index(0).prompt)
             await pilot.press("enter")
             await pilot.pause(0.3)
-            assert not isinstance(app.screen, CommandPalette)
-            assert len(app.screen.query("HelpPanel")) == 1
-            assert "Esc  Close keys" in str(app.screen.query_one("#keys-close-hint").render())
-            assert not seen
+            assert isinstance(app.screen, KeysScreen)
+            footer = app.screen.query_one("#keys-footer")
+            assert any("Close" in child.render().plain for child in footer.children)
+            for size in ((120, 35), (80, 24), (40, 15)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                dialog = app.screen.query_one("#keys-dialog")
+                heading = dialog.query_one(".box-title")
+                assert dialog.has_class("framed-dialog") and dialog.has_class("box-modal")
+                assert heading.region.width == dialog.content_region.width
+                assert heading.styles.background == dialog.styles.border.left[1]
+                assert dialog.region.bottom <= footer.region.y
+                assert app.screen.query_one("#keys-scroll").region.height >= 1
+            scroll = app.screen.query_one("#keys-scroll")
+            assert app.focused is scroll and scroll.max_scroll_y > 0
+            await pilot.press("down", "down")
+            await pilot.pause()
+            assert scroll.scroll_y > 0
+            await pilot.press("alt+q", "ctrl+d", "enter")
+            assert isinstance(app.screen, KeysScreen) and not seen
             await pilot.press("ctrl+p")
             await pilot.pause(0.2)
             assert isinstance(app.screen, CommandPalette)
             await pilot.press("escape")
-            assert not isinstance(app.screen, CommandPalette)
-            assert len(app.screen.query("HelpPanel")) == 1
+            assert isinstance(app.screen, KeysScreen)
             await pilot.press("escape")
             await pilot.pause()
-            assert len(app.screen.query("HelpPanel")) == 0
+            assert not isinstance(app.screen, KeysScreen)
             assert app.focused is app.query_one("#contexts")
             await pilot.press("ctrl+p")
             await pilot.pause(0.2)

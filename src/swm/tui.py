@@ -20,7 +20,7 @@ from textual.binding import Binding
 from textual.command import CommandInput, CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Select, Static
+from textual.widgets import Button, Footer, Header, Input, Label, OptionList, Select, Static
 from rich.markup import escape
 from rich.text import Text
 
@@ -319,28 +319,39 @@ class CommandsScreen(CommandPalette):
         _show_enter_binding(self.query_one(CommandInput), "Select")
 
 
-class KeysHelpPanel(HelpPanel):
-    """Application shortcuts, using the same labels as the footer and boxes."""
+class KeysScreen(ModalScreen[None]):
+    """Keyboard shortcuts grouped by the area where they are available."""
+
+    BINDINGS = [("escape", "close", "Close")]
 
     def compose(self) -> ComposeResult:
-        yield Static("Esc  Close keys", id="keys-close-hint")
-        with VerticalScroll(id="keys-scroll"):
-            yield Static(
-                "GLOBAL\n"
-                "Alt+N  Open path\n"
-                "Alt+R  Refresh\n"
-                "Ctrl+O  Source\n"
-                "Alt+M  System status\n"
-                "Ctrl+P  Commands\n"
-                "Alt+Q  Quit\n\n"
-                "DIRECTORIES\n"
-                f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\nAlt+I  Info\n"
-                "↑/↓  Select directory\n←/→  Change domain (directory list)\nAlt+←/→  Change domain (inputs)\n\n"
-                "SESSIONS\nEnter  Attach\n\n"
-                "SYSTEM STATUS\nAlt+E  Errors\n\n"
-                "TERMINALS\n+/−  Adjust count\nEnter  Open shell",
-                id="keys-list", markup=False,
-            )
+        content = Text()
+        groups = (
+            ("GLOBAL", (("Alt+N", "Open path"), ("Alt+R", "Refresh"), ("Ctrl+O", "Source"),
+                        ("Alt+M", "System status"), ("Ctrl+P", "Commands"), ("Alt+Q", "Quit"))),
+            ("DIRECTORIES", (("Enter", "Open shell"), ("Ctrl+D", f"Open {self.app.config.agent}"),
+                             ("Alt+I", "Info"), ("↑/↓", "Select directory"),
+                             ("←/→", "Change domain (directory list)"), ("Alt+←/→", "Change domain (inputs)"))),
+            ("SESSIONS", (("Enter", "Attach"),)),
+            ("SYSTEM STATUS", (("Alt+E", "Errors"),)),
+            ("TERMINALS", (("+/−", "Adjust count"), ("Enter", "Open shell"))),
+        )
+        for index, (heading, shortcuts) in enumerate(groups):
+            if index:
+                content.append("\n")
+            content.append(f"{heading}\n", style="bold #70d6c4")
+            for key, description in shortcuts:
+                content.append(key, style="bold #ffa62b")
+                content.append(f"  {description}\n", style="#d6dee8")
+        with Vertical(classes="dialog box-modal framed-dialog", id="keys-dialog"):
+            yield Label("Keyboard shortcuts", classes="box-title")
+            with Vertical(classes="dialog-body", id="keys-body"):
+                with VerticalScroll(id="keys-scroll"):
+                    yield Static(content, id="keys-list", markup=False)
+        yield Footer(id="keys-footer", show_command_palette=False)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 class GlobalFooter(Footer):
@@ -456,8 +467,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #details-scroll { height: 1fr; overflow-y: auto; }
     #details-text { color: #dce5ef; height: auto; padding: 1 1; }
     #lists.narrow #details-text { padding: 0 1; }
-    #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
-    #keys-scroll { height: 1fr; overflow-y: auto; }
+    #keys-dialog { height: 80%; }
+    #keys-body { height: 1fr; }
+    #keys-scroll { height: 1fr; min-height: 1; overflow-y: auto; }
     #keys-list { height: auto; color: #d6dee8; }
     .box-shortcuts { display: none; height: 1; width: 100%; overflow: hidden hidden; }
     .box-selection:focus-within .box-shortcuts, #directory-box.directory-active .box-shortcuts, #system-overview:focus-within .box-shortcuts { display: block; }
@@ -467,7 +479,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #directory-navigation-shortcuts.wrap-hints { height: 2; layout: vertical; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
-    ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
+    ServerScreen, PathScreen, EventsScreen, KeysScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
     #events-dialog { height: 80%; }
     #events-body { height: 1fr; }
     #events-description { height: auto; }
@@ -482,7 +494,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #path-source > SelectOverlay:focus { background-tint: transparent; }
     #path-source SelectCurrent .arrow { color: #a9bfce; }
     #path-input { padding: 0 1; }
-    #path-footer, #server-modal-footer, #commands-footer, #summary-footer, #events-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    #path-footer, #server-modal-footer, #commands-footer, #summary-footer, #events-footer, #keys-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
     PathScreen.compact .dialog-body { padding: 0 1; }
     PathScreen.compact #path-source { margin-bottom: 0; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; }
@@ -522,7 +534,6 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("alt+i", "inspect", "Info", show=False, priority=True),
         Binding("alt+e", "system_events", "Errors", show=False, priority=True),
         Binding("alt+m", "system_summary", "System status", show=False, priority=True),
-        Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("alt+q", "quit", "Quit", priority=True),
         Binding("n", "open_path", "Open path", show=False),
         Binding("r", "refresh", "Refresh", show=False),
@@ -615,24 +626,23 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Let the command palette handle its own editing and submit keys."""
-        if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain", "hide_help_panel"}:
+        if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen, KeysScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain"}:
             return False
         if self._ui_ready and self.screen is not self.screen_stack[0] and action in {"open_path", "refresh", "select_server", "inspect", "system_events", "system_summary", "quit"}:
             return False
         if action in {"previous_domain_anywhere", "next_domain_anywhere"}:
             return (self._ui_ready and self.screen is self.screen_stack[0]
-                    and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts"))
-                    and not self.screen.query(HelpPanel))
+                    and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")))
         if action == "system_events" and self._ui_ready:
-            return (self.screen is self.screen_stack[0] and not self.screen.query(HelpPanel)
+            return (self.screen is self.screen_stack[0]
                     and self.focused is self.query_one("#system-overview-scroll"))
         if action == "inspect" and self._ui_ready:
-            return (self.screen is self.screen_stack[0] and not self.screen.query(HelpPanel)
+            return (self.screen is self.screen_stack[0]
                     and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")))
         if action in {"previous_domain", "next_domain"} and self._ui_ready and self.screen is self.screen_stack[0]:
             return self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts"))
         if action in {"workspace_focus_next", "workspace_focus_previous", "directory_up", "directory_down"}:
-            if not self._ui_ready or self.screen is not self.screen_stack[0] or self.screen.query(HelpPanel):
+            if not self._ui_ready or self.screen is not self.screen_stack[0]:
                 return False
             if action in {"directory_up", "directory_down"}:
                 return self.focused in (self.query_one("#filter"), self.query_one("#terminals"))
@@ -644,8 +654,6 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 self.query_one("#pane-increase", Button),
             )
         if action == "open_shell" and self._ui_ready and isinstance(self.focused, Button):
-            return False
-        if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
         return super().check_action(action, parameters)
 
@@ -722,8 +730,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             self.push_screen(CommandsScreen(id="--command-palette"))
 
     def action_show_help_panel(self) -> None:
-        if not self.screen.query(HelpPanel):
-            self.screen.mount(KeysHelpPanel())
+        if not isinstance(self.screen, KeysScreen):
+            self.push_screen(KeysScreen())
 
     def on_resize(self, event: events.Resize) -> None:
         """Stack work areas when side-by-side columns would be too narrow."""
