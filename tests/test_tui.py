@@ -652,6 +652,34 @@ def test_terminal_input_controls_launch_and_rejects_invalid(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_pane_stepper_mouse_keyboard_and_invalid_input(monkeypatch):
+    config = Config("d11", "remote-user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            count = app.query_one("#terminals")
+            assert app.query_one("#pane-control").border_title is None
+            assert str(app.query_one("#terminal-label").render()) == "Terminals"
+            await pilot.click("#pane-decrease")
+            assert count.value == "1"
+            await pilot.click("#pane-decrease")
+            assert count.value == "1"
+            count.value = "12"
+            app.query_one("#pane-increase").focus()
+            await pilot.press("enter")
+            assert count.value == "13"
+            await pilot.pause(0.3)
+            count.value = "invalid"
+            await pilot.click("#pane-increase")
+            assert count.value == "invalid"
+            assert app.focused is count
+            assert "positive integer" in str(app.query_one("#status").render())
+
+    asyncio.run(scenario())
+
+
 def test_session_attach_not_in_discovery(monkeypatch):
     from swm.sessions import SessionInfo, SessionMode
     from swm.tui import AttachRequest

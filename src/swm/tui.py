@@ -194,8 +194,13 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #main.compact { padding-top: 0; }
     #main.compact #toolbar, #main.compact #domain-nav { margin-bottom: 0; }
     #filter { width: 1fr; }
-    #terminal-label { width: auto; padding: 1 1; color: #dce5ef; }
-    #terminals { width: 8; }
+    #pane-control { width: 26; height: 3; margin-left: 1; border: tall #38516a; align: center middle; background: #101c28; }
+    #terminal-label { width: 10; height: 1; color: $text-disabled; }
+    #pane-control:focus-within { border: tall #70d6c4; }
+    #pane-control > Button { width: 3; min-width: 3; height: 1; min-height: 1; padding: 0; border: none; background: #101c28; color: #dce5ef; }
+    #pane-control > Button:hover, #pane-control > Button:focus { background: #1a3142; color: #ffffff; }
+    #terminals { width: 5; height: 1; border: none; padding: 0 0 0 2; background: #101c28; }
+    #terminals:focus { border: none; }
     Input { background: #101c28; color: #e9eef5; border: tall #38516a; }
     Input:focus { border: tall #70d6c4; }
     #domain-nav { color: #b7c8d8; height: 1; margin-bottom: 1; padding-left: 1; }
@@ -271,8 +276,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 with Vertical(id="directory-panel"):
                     with Horizontal(id="toolbar"):
                         yield Input(placeholder="Search directories", id="filter")
-                        yield Label("Panes", id="terminal-label")
-                        yield Input(value=str(self.config.default_panes), id="terminals")
+                        with Horizontal(id="pane-control"):
+                            yield Label("Terminals", id="terminal-label")
+                            yield Button("−", id="pane-decrease", tooltip="Decrease terminals")
+                            yield Input(value=str(self.config.default_panes), id="terminals", tooltip="Number of terminals")
+                            yield Button("+", id="pane-increase", tooltip="Increase terminals")
                     yield Static("", id="domain-nav")
                     yield Static(f"DIRECTORIES  ·  Enter shell  /  Ctrl+D {escape(self.config.agent)}", id="directory-title")
                     yield OptionList(id="contexts")
@@ -298,6 +306,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Let the command palette handle its own editing and submit keys."""
         if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain", "hide_help_panel"}:
+            return False
+        if action == "open_shell" and self._ui_ready and isinstance(self.focused, Button):
             return False
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
@@ -555,6 +565,18 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def action_quit(self) -> None:
         self.exit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id not in {"pane-decrease", "pane-increase"}:
+            return
+        field = self.query_one("#terminals", Input)
+        value = field.value.strip()
+        if not value.isascii() or not value.isdecimal() or int(value) < 1:
+            self.query_one("#status", Static).update("Terminals must be a positive integer.")
+            field.focus()
+            return
+        delta = -1 if event.button.id == "pane-decrease" else 1
+        field.value = str(max(1, int(value) + delta))
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if self._ui_ready and event.input.id == "filter":

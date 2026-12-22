@@ -10,7 +10,7 @@ In wide terminals, the left column groups search, pane count, domain filters, an
 
 ## Interaction
 
-Focus, selection, and session state must remain legible with a keyboard. Search and pane-count fields retain ordinary text editing. Directory actions use the selected count, initially 2 and restricted to 1–4; session attach never changes the layout. Discovery and session refreshes are independent. Errors identify the failing operation.
+Focus, selection, and session state must remain legible with a keyboard. Search and pane-count fields retain ordinary text editing. Directory actions use the selected positive pane count, initially the configured default (2 unless overridden); the bordered pane control supports direct editing and increment/decrement buttons. Session attach never changes the layout. Discovery and session refreshes are independent. Errors identify the failing operation.
 
 ## Visual system
 
