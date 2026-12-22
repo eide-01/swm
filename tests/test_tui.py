@@ -646,6 +646,10 @@ def test_directory_info_counts_sessions_and_tracks_availability(monkeypatch) -> 
             assert "Accessible: yes" in text and "Compose: no" in text and "Git: yes" in text
             bold_text = [text[span.start:span.end] for span in rendered.spans if getattr(span.style, "bold", False)]
             assert bold_text == ["demo", "default (remote)", "\n\nSESSIONS\n", "2", "\n\nINSPECTION\n", "yes", "no", "yes"]
+            name_span = next(span for span in rendered.spans if text[span.start:span.end] == "demo")
+            footer_key = app.query_one("GlobalFooter").children[0]
+            assert name_span.style.rich_style.color == footer_key.get_component_rich_style("footer-key--key").color
+            assert app.query_one("#filter").placeholder == "Search directories..."
             assert "3 sessions" in str(app.query_one("#session-status").render())
             app.query_one("#contexts").highlighted = 1
             await pilot.pause()
@@ -779,6 +783,78 @@ def test_workspace_tab_cycle_and_directory_navigation(monkeypatch) -> None:
             assert app.screen.__class__.__name__ == "CommandsScreen"
             await pilot.press("escape")
             assert app.focused is app.query_one("#filter")
+
+    asyncio.run(scenario())
+
+
+def test_domain_hint_and_session_arrow_navigation(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects", "lab"), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app.query_one(SessionList).set_sessions([
+                SessionInfo("projects/one", SessionMode.SHELL, False),
+                SessionInfo("lab/two", SessionMode.SHELL, False),
+            ])
+            nav = app.query_one("#domain-nav")
+            await pilot.pause()
+            assert "← →" in str(nav.render()) and "Alt+" not in str(nav.render())
+            for field_id in ("#filter", "#terminals"):
+                app.query_one(field_id).focus()
+                await pilot.pause()
+                hint = str(nav.render())
+                assert "Alt+← →" in hint and hint.count("← →") == 1
+            options = app.query_one("#session-options")
+            options.focus()
+            await pilot.pause()
+            assert "←" not in str(nav.render())
+            assert options.highlighted == 0
+            await pilot.press("right", "left", "alt+right", "alt+left")
+            assert app._active_domain == "All" and options.highlighted == 0
+            await pilot.press("down")
+            assert options.highlighted == 1
+            await pilot.press("up")
+            assert options.highlighted == 0
+            app.query_one("#contexts").focus()
+            await pilot.press("right")
+            assert app._active_domain == "projects"
+
+    asyncio.run(scenario())
+
+
+def test_alt_arrows_change_domain_from_inputs_without_moving_cursor(monkeypatch) -> None:
+    from swm.tui import PathScreen
+
+    config = Config("server", "user", "/srv", ("projects", "lab"), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            for field_id in ("#filter", "#terminals"):
+                field = app.query_one(field_id)
+                field.value = "12"
+                field.focus()
+                await pilot.pause()
+                field.cursor_position = 1
+                await pilot.press("alt+right")
+                assert app._active_domain == "projects"
+                assert app.focused is field and field.value == "12" and field.cursor_position == 1
+                await pilot.press("alt+left")
+                assert app._active_domain == "All" and field.cursor_position == 1
+                await pilot.press("right", "left")
+                assert field.cursor_position == 1 and app._active_domain == "All"
+            app.query_one("#terminals").value = "2"
+            await pilot.press("alt+n")
+            assert isinstance(app.screen, PathScreen)
+            await pilot.press("alt+right")
+            assert app._active_domain == "All"
+            await pilot.press("escape")
 
     asyncio.run(scenario())
 

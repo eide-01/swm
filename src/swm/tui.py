@@ -90,8 +90,7 @@ def format_system_overview(source: str, status: SystemStatus, updated: str, chec
     line("Uptime", status.uptime)
     line("Updates", status.updates)
     events = "Unavailable" if status.events is None else str(len(status.events)) + ("+" if len(status.events) >= 100 else "")
-    events_style = "#a9bfce" if status.events is None else "bold #ffbd66" if status.events else "bold #e9eef5"
-    line("Errors", f"{events} / 24h  [alt+e]", events_style)
+    line("Errors", f"{events} / 24h", "bold #ffa62b")
     output.append(f"\nChecks  {checks_updated or 'Unavailable'}", style="#a9bfce")
     if checks_stale:
         output.append("  ·  stale", style="bold #ffbd66")
@@ -101,7 +100,7 @@ def format_system_overview(source: str, status: SystemStatus, updated: str, chec
 def format_directory_info(item: Context, source: str, source_type: str, count: int | None, inspection: ContextInspection | None) -> Text:
     """Render workspace metadata as literal text with the system-status hierarchy."""
     output = Text()
-    output.append(item.name, style="bold #e9eef5")
+    output.append(item.name, style="bold #ffa62b")
     output.append(f"\n{item.remote_path}\n", style="#b7c8d8")
     output.append("Source: ", style="#a9bfce")
     output.append(f"{source} ({'local' if source_type == 'local' else 'remote'})", style="bold #e9eef5")
@@ -324,7 +323,7 @@ class KeysHelpPanel(HelpPanel):
                 "Alt+Q  Quit\n\n"
                 "DIRECTORIES\n"
                 f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\n"
-                "↑/↓  Select directory\n←/→  Change domain\n\n"
+                "↑/↓  Select directory\n←/→  Change domain (directory list)\nAlt+←/→  Change domain (inputs)\n\n"
                 "SESSIONS\nEnter  Attach\n\n"
                 "TERMINALS\n+/−  Adjust count\nEnter  Open shell",
                 id="keys-list", markup=False,
@@ -465,6 +464,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("shift+tab", "workspace_focus_previous", "Previous area", show=False, priority=True),
         Binding("up", "directory_up", "Previous directory", show=False, priority=True),
         Binding("down", "directory_down", "Next directory", show=False, priority=True),
+        Binding("alt+left", "previous_domain_anywhere", "Previous domain", show=False, priority=True),
+        Binding("alt+right", "next_domain_anywhere", "Next domain", show=False, priority=True),
         Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("plus", "increase_terminals", "Increase terminals", show=False, priority=True),
@@ -519,7 +520,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             with Horizontal(id="lists"):
                 with Vertical(id="directory-panel"):
                     with Horizontal(id="toolbar"):
-                        yield Input(placeholder="Search directories", id="filter", classes="box-input")
+                        yield Input(placeholder="Search directories...", id="filter", classes="box-input")
                         with Horizontal(id="pane-control", classes="box-input"):
                             yield Label("Terminals", id="terminal-label")
                             yield Button("−", id="pane-decrease", tooltip="Decrease terminals")
@@ -566,6 +567,12 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             return False
         if self._ui_ready and self.screen is not self.screen_stack[0] and action in {"open_path", "refresh", "select_server", "inspect", "system_events", "system_summary", "quit"}:
             return False
+        if action in {"previous_domain_anywhere", "next_domain_anywhere"}:
+            return (self._ui_ready and self.screen is self.screen_stack[0]
+                    and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts"))
+                    and not self.screen.query(HelpPanel))
+        if action in {"previous_domain", "next_domain"} and self._ui_ready and self.screen is self.screen_stack[0] and self.focused is self.query_one("#session-options"):
+            return False
         if action in {"workspace_focus_next", "workspace_focus_previous", "directory_up", "directory_down"}:
             if not self._ui_ready or self.screen is not self.screen_stack[0] or self.screen.query(HelpPanel):
                 return False
@@ -589,6 +596,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")),
             "directory-active",
         )
+        self._render_domain_nav()
 
     def _cycle_workspace_focus(self, delta: int) -> None:
         targets = [self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#session-options")]
@@ -680,7 +688,13 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
             else:
                 items.append(f"[#9eb1c4] {label} [/]")
-        nav.update("  ".join(items) + "  [dim]← →[/]")
+        if self.focused in (self.query_one("#filter"), self.query_one("#terminals")):
+            hint = "  [dim]Alt+← →[/]"
+        elif self.focused is self.query_one("#contexts"):
+            hint = "  [dim]← →[/]"
+        else:
+            hint = ""
+        nav.update("  ".join(items) + hint)
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -918,6 +932,12 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.inspection = None
         self._render_domain_nav()
         self._schedule_render()
+
+    def action_previous_domain_anywhere(self) -> None:
+        self._change_domain(-1)
+
+    def action_next_domain_anywhere(self) -> None:
+        self._change_domain(1)
 
     def action_previous_domain(self) -> None:
         if isinstance(self.focused, Input):

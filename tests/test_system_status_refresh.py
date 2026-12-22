@@ -16,11 +16,14 @@ def test_dashboard_format_preserves_values_and_unavailable_states():
     status = SystemStatus(cpu='43%', load='0.62 0.65 0.56', memory='4 / 8 GiB', storage='45 / 75 GiB (60%)', uptime='10d', updates='26 (apt, cached)', events=('one', 'two'))
     display = format_system_overview('[source]', status, '09:12:41', '09:00:00', stale=True, checks_stale=True)
     assert '[source]' in display.plain
-    for expected in ('COMPUTE', 'CAPACITY', 'SYSTEM', '43%', '■■■', '0.62 0.65 0.56', '4 / 8 GiB', '45 / 75 GiB (60%)', '26 (apt, cached)', '2 / 24h  [alt+e]', 'stale'):
+    for expected in ('COMPUTE', 'CAPACITY', 'SYSTEM', '43%', '■■■', '0.62 0.65 0.56', '4 / 8 GiB', '45 / 75 GiB (60%)', '26 (apt, cached)', '2 / 24h', 'stale'):
         assert expected in display.plain
     assert display.plain.count('stale') == 2
     unavailable = format_system_overview('local', SystemStatus(), '', '')
-    assert 'Unavailable / 24h  [alt+e]' in unavailable.plain
+    assert 'Unavailable / 24h' in unavailable.plain
+    assert '[alt+e]' not in display.plain and '[e]' not in display.plain
+    for rendered, value in ((display, '2 / 24h'), (unavailable, 'Unavailable / 24h')):
+        assert any(rendered.plain[span.start:span.end] == value and span.style == 'bold #ffa62b' for span in rendered.spans)
     assert '■' not in unavailable.plain
     assert '100+ / 24h' in format_system_overview('local', SystemStatus(events=('x',) * 100), '', '').plain
 
