@@ -266,6 +266,19 @@ class MessageScreen(ModalScreen[None]):
         self.dismiss()
 
 
+class SystemSummaryScreen(MessageScreen):
+    """Show system status on narrow screens with access to its events."""
+
+    BINDINGS = [("escape", "close", "Close"), Binding("alt+e", "show_events", "Errors")]
+
+    def compose(self) -> ComposeResult:
+        yield Vertical(Label(self.title, classes="dialog-title"), Static(self.message, markup=False), Button("Close", id="close", variant="primary"), classes="dialog box-modal")
+        yield Footer(id="summary-footer", show_command_palette=False)
+
+    def action_show_events(self) -> None:
+        self.app.action_system_events_from_summary()
+
+
 class EventsScreen(ModalScreen[None]):
     """The latest visible error-priority journal entries, as literal text."""
 
@@ -315,16 +328,15 @@ class KeysHelpPanel(HelpPanel):
                 "GLOBAL\n"
                 "Alt+N  Open path\n"
                 "Alt+R  Refresh\n"
-                "Alt+I  Info\n"
-                "Alt+E  Errors\n"
-                "Alt+S  Source\n"
+                "Ctrl+O  Source\n"
                 "Alt+M  System status\n"
                 "Ctrl+P  Commands\n"
                 "Alt+Q  Quit\n\n"
                 "DIRECTORIES\n"
-                f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\n"
+                f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\nAlt+I  Info\n"
                 "↑/↓  Select directory\n←/→  Change domain (directory list)\nAlt+←/→  Change domain (inputs)\n\n"
                 "SESSIONS\nEnter  Attach\n\n"
+                "SYSTEM STATUS\nAlt+E  Errors\n\n"
                 "TERMINALS\n+/−  Adjust count\nEnter  Open shell",
                 id="keys-list", markup=False,
             )
@@ -341,6 +353,30 @@ class GlobalFooter(Footer):
     def bindings_changed(self, screen) -> None:
         # The main footer is intentionally independent of focus and modal bindings.
         pass
+
+
+class DirectoryShortcutBar(Horizontal):
+    """Keep shortcuts on one row when they fit, wrapping groups otherwise."""
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.call_after_refresh(self.fit_shortcuts)
+
+    def fit_shortcuts(self) -> None:
+        if not self.is_attached or self.content_region.width <= 0:
+            return
+        launch = self.query_one("#directory-shortcuts")
+        navigation = self.query_one("#directory-navigation-shortcuts")
+        info = self.query_one("#directory-info-shortcut")
+        arrows = self.query_one("#directory-arrows-shortcuts")
+
+        def width(widget) -> int:
+            return sum(len(key.render().plain) for key in widget.query(ShortcutKey) if key.display)
+
+        available = self.content_region.width
+        wrap_navigation = width(info) + width(arrows) > available
+        navigation.set_class(wrap_navigation, "wrap-hints")
+        self.set_class(wrap_navigation or width(launch) + width(navigation) > available, "wrap-hints")
+        self.set_class(wrap_navigation, "three-rows")
 
 
 class ServerFooter(Static):
@@ -376,9 +412,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     .box-input { border: tall #456174; }
     .box-input:focus, .box-input:focus-within { border: tall #70d6c4; }
     .box-selection, .box-info { border-top: none; }
-    .box-selection:focus-within, #directory-box.directory-active { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
+    .box-selection:focus-within, #directory-box.directory-active, #system-overview:focus-within { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
     .box-title { height: 1; width: 1fr; padding: 0 1; color: #f4f8fc; background: #456174; text-style: bold; }
-    .box-selection:focus-within .box-title, #directory-box.directory-active .box-title { color: #0c1219; background: #70d6c4; }
+    .box-selection:focus-within .box-title, #directory-box.directory-active .box-title, #system-overview:focus-within .box-title { color: #0c1219; background: #70d6c4; }
     .box-modal { border: tall #70d6c4; }
     #pane-control { width: 26; height: 3; margin-left: 1; align: center middle; }
     #terminal-label { width: 10; height: 1; color: $text-disabled; }
@@ -423,7 +459,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-scroll { height: 1fr; overflow-y: auto; }
     #keys-list { height: auto; color: #d6dee8; }
     .box-shortcuts { display: none; height: 1; width: 100%; overflow: hidden hidden; }
-    .box-selection:focus-within .box-shortcuts, #directory-box.directory-active .box-shortcuts { display: block; }
+    .box-selection:focus-within .box-shortcuts, #directory-box.directory-active .box-shortcuts, #system-overview:focus-within .box-shortcuts { display: block; }
+    #directory-shortcut-bar > Horizontal, #directory-navigation-shortcuts > Horizontal { width: auto; height: 1; }
+    #directory-shortcut-bar.wrap-hints { height: 2; layout: vertical; }
+    #directory-shortcut-bar.three-rows { height: 3; }
+    #directory-navigation-shortcuts.wrap-hints { height: 2; layout: vertical; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
     ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
@@ -439,7 +479,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #path-source > SelectOverlay:focus { background-tint: transparent; }
     #path-source SelectCurrent .arrow { color: #a9bfce; }
     #path-input { padding: 0 1; }
-    #path-footer, #server-modal-footer, #commands-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    #path-footer, #server-modal-footer, #commands-footer, #summary-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
     PathScreen.compact .dialog-body { padding: 0 1; }
     PathScreen.compact #path-source { margin-bottom: 0; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; }
@@ -474,10 +514,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("ctrl+d", "launch_agent", "Open agent", show=False, priority=True),
         Binding("alt+n", "open_path", "Open path", priority=True),
         Binding("alt+r", "refresh", "Refresh", priority=True),
-        Binding("alt+s", "select_server", "Source", show=False, priority=True),
+        Binding("ctrl+o", "select_server", "Source", show=False, priority=True),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
-        Binding("alt+i", "inspect", "Info", priority=True),
-        Binding("alt+e", "system_events", "Errors", priority=True),
+        Binding("alt+i", "inspect", "Info", show=False, priority=True),
+        Binding("alt+e", "system_events", "Errors", show=False, priority=True),
         Binding("alt+m", "system_summary", "System status", show=False, priority=True),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("alt+q", "quit", "Quit", priority=True),
@@ -531,9 +571,16 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         with Horizontal(id="directory-heading"):
                             yield Static("", id="directory-title", classes="box-title", markup=False)
                         yield OptionList(id="contexts")
-                        with Horizontal(id="directory-shortcuts", classes="box-shortcuts"):
-                            yield ShortcutKey("enter", self.get_key_display(Binding("enter", "open_shell", "Open shell")), "Open shell", "open_shell")
-                            yield ShortcutKey("ctrl+d", self.get_key_display(Binding("ctrl+d", "launch_agent", "Open agent")), f"Open {self.config.agent}", "launch_agent", classes="directory-agent-key")
+                        with DirectoryShortcutBar(id="directory-shortcut-bar", classes="box-shortcuts"):
+                            with Horizontal(id="directory-shortcuts"):
+                                yield ShortcutKey("enter", self.get_key_display(Binding("enter", "open_shell", "Open shell")), "Open shell", "open_shell")
+                                yield ShortcutKey("ctrl+d", self.get_key_display(Binding("ctrl+d", "launch_agent", "Open agent")), f"Open {self.config.agent}", "launch_agent", classes="directory-agent-key")
+                            with Horizontal(id="directory-navigation-shortcuts"):
+                                with Horizontal(id="directory-info-shortcut"):
+                                    yield ShortcutKey("alt+i", "alt+i", "Info", "inspect")
+                                with Horizontal(id="directory-arrows-shortcuts"):
+                                    yield ShortcutKey("left", "←", "Previous", "previous_domain", classes="domain-previous-key")
+                                    yield ShortcutKey("right", "→", "Next", "next_domain", classes="domain-next-key")
                 with Vertical(id="sidebar"):
                     yield SessionList(classes="box-selection")
                     with Vertical(id="details", classes="box-info"):
@@ -544,6 +591,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                     yield Static("SYSTEM STATUS", id="system-overview-title", classes="box-title")
                     with VerticalScroll(id="system-overview-scroll"):
                         yield Static("Loading…", id="system-overview-content", markup=False)
+                    with Horizontal(id="system-shortcuts", classes="box-shortcuts"):
+                        yield ShortcutKey("alt+e", "alt+e", "Errors", "system_events")
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
             yield GlobalFooter(show_command_palette=False)
@@ -571,8 +620,14 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             return (self._ui_ready and self.screen is self.screen_stack[0]
                     and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts"))
                     and not self.screen.query(HelpPanel))
-        if action in {"previous_domain", "next_domain"} and self._ui_ready and self.screen is self.screen_stack[0] and self.focused is self.query_one("#session-options"):
-            return False
+        if action == "system_events" and self._ui_ready:
+            return (self.screen is self.screen_stack[0] and not self.screen.query(HelpPanel)
+                    and self.focused is self.query_one("#system-overview-scroll"))
+        if action == "inspect" and self._ui_ready:
+            return (self.screen is self.screen_stack[0] and not self.screen.query(HelpPanel)
+                    and self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")))
+        if action in {"previous_domain", "next_domain"} and self._ui_ready and self.screen is self.screen_stack[0]:
+            return self.focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts"))
         if action in {"workspace_focus_next", "workspace_focus_previous", "directory_up", "directory_down"}:
             if not self._ui_ready or self.screen is not self.screen_stack[0] or self.screen.query(HelpPanel):
                 return False
@@ -596,10 +651,19 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")),
             "directory-active",
         )
-        self._render_domain_nav()
+        modified = focused in (self.query_one("#filter"), self.query_one("#terminals"))
+        for selector, direction, arrow in ((".domain-previous-key", "left", "←"), (".domain-next-key", "right", "→")):
+            key = self.query_one(selector, ShortcutKey)
+            key.key = f"alt+{direction}" if modified else direction
+            key.key_display = f"alt+{arrow}" if modified else arrow
+            key.display = self.config.project_depth != 0
+            key.refresh(layout=True)
+        self.query_one(DirectoryShortcutBar).call_after_refresh(self.query_one(DirectoryShortcutBar).fit_shortcuts)
 
     def _cycle_workspace_focus(self, delta: int) -> None:
         targets = [self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#session-options")]
+        if not self.query_one("#lists").has_class("narrow"):
+            targets.append(self.query_one("#system-overview-scroll"))
         if self.focused in targets:
             index = targets.index(self.focused)
         elif self.focused is self.query_one("#contexts"):
@@ -662,6 +726,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         """Stack work areas when side-by-side columns would be too narrow."""
         if self._ui_ready:
             self.query_one("#lists").set_class(event.size.width < 100, "narrow")
+            if event.size.width < 100 and self.focused is self.query_one("#system-overview-scroll"):
+                self.query_one("#session-options").focus()
             self.query_one("#main").set_class(event.size.width < 100, "compact")
             footer_bar = self.query_one("#footer-bar")
             footer_bar.set_class(event.size.width < 100, "compact")
@@ -688,13 +754,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
             else:
                 items.append(f"[#9eb1c4] {label} [/]")
-        if self.focused in (self.query_one("#filter"), self.query_one("#terminals")):
-            hint = "  [dim]Alt+← →[/]"
-        elif self.focused is self.query_one("#contexts"):
-            hint = "  [dim]← →[/]"
-        else:
-            hint = ""
-        nav.update("  ".join(items) + hint)
+        nav.update("  ".join(items))
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -851,7 +911,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def action_system_summary(self) -> None:
         if self.screen is not self.screen_stack[0]:
             return
-        self.push_screen(MessageScreen("System Status", str(self.query_one("#system-overview-content", Static).render())))
+        self.push_screen(SystemSummaryScreen("System Status", str(self.query_one("#system-overview-content", Static).render())))
+
+    def action_system_events_from_summary(self) -> None:
+        if isinstance(self.screen, SystemSummaryScreen):
+            self.push_screen(EventsScreen(self.server_name, self.system_status.events if self.system_status else None))
 
     def action_system_events(self) -> None:
         if self.screen is not self.screen_stack[0]:
@@ -874,9 +938,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         key = self.query_one(".directory-agent-key", ShortcutKey)
         key.description = f"Open {self.config.agent}"
         key.refresh(layout=True)
+        self.query_one(DirectoryShortcutBar).call_after_refresh(self.query_one(DirectoryShortcutBar).fit_shortcuts)
 
     def _render_server_footer(self) -> None:
-        self.query_one(ServerFooter).update(f"[bold #70d6c4]alt+s[/] Source: {escape(self.server_name)}")
+        self.query_one(ServerFooter).update(f"[bold #70d6c4]ctrl+o[/] Source: [bold]{escape(self.server_name)}[/]")
 
     def action_select_server(self) -> None:
         self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
@@ -913,6 +978,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_directory_heading()
         self._render_directory_shortcuts()
         self._render_domain_nav()
+        self._update_directory_focus(self.focused)
         self._render_contexts()
         self.query_one(SessionList).set_loading()
         self.action_refresh()

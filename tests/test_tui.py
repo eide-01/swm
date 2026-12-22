@@ -340,12 +340,14 @@ def test_footer_server_label_switch_and_commands(monkeypatch) -> None:
             await pilot.pause()
             footer = app.query_one(Footer)
             label = app.query_one("#server-footer")
-            assert "s Source: CX33" in str(label.render())
+            rendered = label.render()
+            assert "ctrl+o Source: CX33" in str(rendered)
+            assert any(str(rendered)[span.start:span.end] == "CX33" and "bold" in str(span.style) for span in rendered.spans)
             assert label.region.right == app.query_one("#footer-bar").content_region.right
             assert sum("Commands" in str(child.render()) for child in footer.children) == 1
             await pilot.press("s", "down", "enter")
             await pilot.pause()
-            assert "s Source: dummy" in str(label.render())
+            assert "ctrl+o Source: dummy" in str(label.render())
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
             assert label.region.right <= 80
@@ -374,7 +376,7 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
             app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
             await pilot.pause()
             footer = " ".join(str(child.render()) for child in app.query_one(Footer).children)
-            assert "Errors" in footer and "Open shell" not in footer and "Open agent" not in footer
+            assert all(label not in footer for label in ("Errors", "Open shell", "Open agent", "Info"))
             directory_hints = app.query_one("#directory-shortcuts")
             assert directory_hints.display
             assert not app.query_one("#session-shortcuts").display
@@ -392,12 +394,17 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
                 assert [child.render().plain for child in app.query_one(Footer).children] == original_footer
             app.query_one("#session-options").focus()
             await pilot.pause()
-            assert not directory_hints.display
+            assert not app.query_one("#directory-shortcut-bar").display
             session_hints = app.query_one("#session-shortcuts")
             assert session_hints.display
             session_key = session_hints.children[0]
             assert session_key.get_component_rich_style("footer-key--key").color == global_key.get_component_rich_style("footer-key--key").color
             await pilot.press("e")
+            assert not isinstance(app.screen, EventsScreen)
+            app.query_one("#system-overview-scroll").focus()
+            await pilot.pause()
+            assert app.query_one("#system-shortcuts").display
+            await pilot.press("alt+e")
             assert isinstance(app.screen, EventsScreen)
             await pilot.press("escape")
             app.action_show_help_panel()
@@ -722,8 +729,9 @@ def test_modified_global_shortcuts_work_in_inputs_without_changing_text(monkeypa
                 await pilot.press("alt+r", "alt+i")
                 assert seen[-2:] == ["refresh", item]
                 assert field.value == before
-                for key, screen in (("alt+e", EventsScreen), ("alt+s", ServerScreen),
-                                    ("alt+n", PathScreen), ("alt+m", MessageScreen)):
+                await pilot.press("alt+e")
+                assert not isinstance(app.screen, EventsScreen)
+                for key, screen in (("ctrl+o", ServerScreen), ("alt+n", PathScreen)):
                     await pilot.press(key)
                     assert isinstance(app.screen, screen)
                     await pilot.press("alt+e")
@@ -772,7 +780,12 @@ def test_workspace_tab_cycle_and_directory_navigation(monkeypatch) -> None:
             assert app.focused is app.query_one("#session-options")
             assert not app.query_one("#directory-box").has_class("directory-active")
             await pilot.press("tab")
+            assert app.focused is app.query_one("#system-overview-scroll")
+            assert app.query_one("#system-shortcuts").display
+            await pilot.press("tab")
             assert app.focused is app.query_one("#filter")
+            await pilot.press("shift+tab")
+            assert app.focused is app.query_one("#system-overview-scroll")
             await pilot.press("shift+tab")
             assert app.focused is app.query_one("#session-options")
             await pilot.press("shift+tab")
@@ -783,6 +796,57 @@ def test_workspace_tab_cycle_and_directory_navigation(monkeypatch) -> None:
             assert app.screen.__class__.__name__ == "CommandsScreen"
             await pilot.press("escape")
             assert app.focused is app.query_one("#filter")
+
+    asyncio.run(scenario())
+
+
+def test_narrow_system_status_events_and_focus_on_resize(monkeypatch) -> None:
+    from swm.tui import EventsScreen, SystemSummaryScreen
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app.query_one("#system-overview-scroll").focus()
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            assert app.focused is app.query_one("#session-options")
+            await pilot.press("tab")
+            assert app.focused is app.query_one("#filter")
+            await pilot.press("alt+m")
+            assert isinstance(app.screen, SystemSummaryScreen)
+            assert any("Errors" in child.render().plain for child in app.screen.query_one("#summary-footer").children)
+            await pilot.press("alt+e")
+            assert isinstance(app.screen, EventsScreen)
+            await pilot.press("escape")
+            assert isinstance(app.screen, SystemSummaryScreen)
+            await pilot.press("escape")
+            assert app.focused is app.query_one("#filter")
+
+    asyncio.run(scenario())
+
+
+def test_directory_shortcuts_wrap_only_when_needed(monkeypatch) -> None:
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(180, 35)) as pilot:
+            bar = app.query_one("#directory-shortcut-bar")
+            for size, height in (((180, 35), 1), ((120, 35), 2), ((100, 35), 3), ((80, 35), 1)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                assert bar.region.height == height
+                for key in bar.query("ShortcutKey"):
+                    if key.display:
+                        assert key.region.right <= bar.region.right
+                        assert key.region.bottom <= bar.region.bottom
+            app.query_one("#filter").focus()
+            await pilot.pause()
+            assert bar.region.height == 1
 
     asyncio.run(scenario())
 
@@ -802,17 +866,24 @@ def test_domain_hint_and_session_arrow_navigation(monkeypatch) -> None:
                 SessionInfo("lab/two", SessionMode.SHELL, False),
             ])
             nav = app.query_one("#domain-nav")
+            shortcuts = app.query_one("#directory-navigation-shortcuts")
+            previous = app.query_one(".domain-previous-key")
+            following = app.query_one(".domain-next-key")
             await pilot.pause()
-            assert "← →" in str(nav.render()) and "Alt+" not in str(nav.render())
+            assert "←" not in str(nav.render())
+            assert shortcuts.display and previous.key_display == "←" and following.key_display == "→"
             for field_id in ("#filter", "#terminals"):
                 app.query_one(field_id).focus()
                 await pilot.pause()
-                hint = str(nav.render())
-                assert "Alt+← →" in hint and hint.count("← →") == 1
+                assert shortcuts.display and previous.key_display == "alt+←" and following.key_display == "alt+→"
             options = app.query_one("#session-options")
             options.focus()
             await pilot.pause()
-            assert "←" not in str(nav.render())
+            assert not app.query_one("#directory-shortcut-bar").display
+            seen = []
+            monkeypatch.setattr(app, "action_inspect", lambda: seen.append("inspect"))
+            await pilot.press("alt+i", "i", "ctrl+d")
+            assert not seen and app.focused is options
             assert options.highlighted == 0
             await pilot.press("right", "left", "alt+right", "alt+left")
             assert app._active_domain == "All" and options.highlighted == 0

@@ -22,7 +22,7 @@ All four roles use the same `#101923` surface and pale text. Textual CSS classes
 
 - `.box-input`: editable controls; a muted border becomes mint on focus. The terminals stepper shares the treatment with search.
 - `.box-selection`: directory and session lists; `.box-title` matches the muted blue border. The focused list changes its heading and border to mint, while its highlighted row uses a dark blue selection. Focus does not tint the list background.
-- `.box-info`: read-only directory and system information; the same border, surface, and muted heading as an unfocused selection box, without an interactive focus state.
+- `.box-info`: read-only directory and system information; the same border, surface, and muted heading as an unfocused selection box. System Status is selectable, uses the selection focus treatment, and exposes its error shortcut when focused; directory information remains non-interactive.
 - `.box-modal`: temporary dialogs use the shared surface and a mint border. Source and path dialogs use a full-width mint `.box-title` matching the border; their contents share a consistent inset. Textual's built-in command palette receives matching colors, a bounded width, and a single input border through scoped selectors because its internal widgets are framework-owned.
 
-Headings and body spacing remain compact and use whole terminal cells. Long directory headings truncate rather than displace adjacent content. Below 100 columns the main panels stack and the system status panel is hidden; modal controls retain their keyboard behavior.
+Headings and body spacing remain compact and use whole terminal cells. Long directory headings truncate rather than displace adjacent content. Below 100 columns the main panels stack and the system status panel is hidden and skipped in the Tab cycle; its modal remains available with access to errors. Modal controls retain their keyboard behavior.

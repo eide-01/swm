@@ -172,23 +172,23 @@ The left column groups search, pane count, domain filters, and directories. Mana
 
 | Focus | Key | Action |
 | --- | --- | --- |
-| Workspace | `Tab` / `Shift+Tab` | Cycle through search, terminals, and sessions (or in reverse). |
+| Workspace | `Tab` / `Shift+Tab` | Cycle through search, terminals, sessions, and System Status (or in reverse). On narrow terminals, the hidden System Status box is skipped. |
 | Search, terminals, directory list | Up / Down | Select a directory. |
 | Search, terminals, directory list | `Enter` | Open or resume the selected directory's shell session. |
 | Search, terminals, directory list | `Ctrl+D` | Open or resume its configured agent session. |
 | Workspace | `Alt+N` | Open a directory by path on a configured source. |
-| Workspace | `Alt+I` | Inspect the selected directory. |
+| Search, terminals, directory list | `Alt+I` | Inspect the selected directory. |
 | Pane-count field | Positive integer, then `Enter` | Set the pane count and open the selected directory's shell. |
 | Session list | `Enter` | Attach to the selected existing session. |
 | Directory list | Left / Right | Cycle through all domains and the configured domains. |
 | Search, terminals | `Alt+Left` / `Alt+Right` | Cycle domains while keeping the input focused. |
 | Session list | Up / Down | Select a session; horizontal arrows do not change domains. |
 | Workspace | `Alt+R` / `Alt+Q` | Refresh / quit. |
-| Workspace | `Alt+S` | Select the active source. |
+| Workspace | `Ctrl+O` | Select the active source. |
 | Workspace | `Alt+M` | Open System Status (also available on narrow terminals). |
-| Workspace | `Alt+E` | View recent error and critical events. |
+| System Status | `Alt+E` | View recent error and critical events. On narrow terminals, first open System Status with `Alt+M`. |
 
-Search filters directory identifiers. In the search and terminals fields, Up and Down navigate directories, Left and Right edit the input, and Alt+Left/Right change domains; Enter opens the selected directory. Global Alt shortcuts work from either input without consuming ordinary typed letters. Unmodified letter shortcuts remain available when a list has focus. The information panel can be scrolled with the mouse when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+Search filters directory identifiers. In the search and terminals fields, Up and Down navigate directories, Left and Right edit the input, and Alt+Left/Right change domains; Enter opens the selected directory. Global Alt shortcuts and directory shortcuts work from either input without consuming ordinary typed letters; directory shortcuts are inactive while sessions are focused. Unmodified letter shortcuts remain available when a list has focus. The information panel can be scrolled with the mouse when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
 
 **System Status** reports CPU utilization (sampled over a short interval), load averages, RAM, uptime and the filesystem containing the configured root for the selected local or SSH source. It refreshes in the background on startup, source changes and `r`, and automatically every 10 seconds for system metrics and every 300 seconds for updates and events. The last successful values remain visible and are marked stale if a refresh fails. Linux is supported; unavailable fields are shown explicitly. On apt-based systems, the update count uses the existing package lists and may be stale; SWM never refreshes them. Other package managers are not currently supported.
 
