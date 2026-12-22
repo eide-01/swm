@@ -30,7 +30,7 @@ SSH connections use encrypted keepalive probes every 30 seconds, with a limit of
 
 ### Ubuntu package
 
-When a release with a `.deb` is available, download it and `SHA256SUMS` from the GitHub Release. The release workflow is being introduced and publication has not yet been verified end to end; see [GIT.md](GIT.md). Packages target Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
+When a release with a `.deb` is available, download it and `SHA256SUMS` from the GitHub Release. The release workflow is in place, but its publication has not yet been verified end to end; see [GIT.md](GIT.md). Packages target Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
 
 ```bash
 sha256sum --check SHA256SUMS
