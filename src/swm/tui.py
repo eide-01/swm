@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 
@@ -32,6 +32,7 @@ class LaunchRequest:
 
     context: Context
     operation: Callable[[Config, Context], int]
+    config: Config | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,34 @@ class AttachRequest:
 
     identifier: str
     mode: SessionMode
+    config: Config | None = None
+
+
+class ServerScreen(ModalScreen[str | None]):
+    """Choose a configured server without opening a connection."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, servers: Mapping[str, Config], current: str) -> None:
+        super().__init__()
+        self.servers = servers
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label("Select server", classes="dialog-title")
+            yield OptionList(*(escape(name) for name in self.servers), id="server-options")
+
+    def on_mount(self) -> None:
+        options = self.query_one(OptionList)
+        options.highlighted = list(self.servers).index(self.current)
+        options.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(list(self.servers)[event.option_index])
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
 
 
 class MessageScreen(ModalScreen[None]):
@@ -127,14 +156,19 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("space", "launch_agent", "Agent"),
         Binding("r", "refresh", "Refresh"),
+        Binding("s", "select_server", "Server"),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
         Binding("i", "inspect", "Info"),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, config: Config, debug: bool = False) -> None:
+    def __init__(self, config: Config, debug: bool = False, *, servers: Mapping[str, Config] | None = None, server_name: str | None = None) -> None:
         super().__init__()
+        self.servers = dict(servers) if servers is not None else {"default": config}
+        self.server_name = server_name if server_name is not None else next(iter(self.servers))
+        if self.server_name not in self.servers or self.servers[self.server_name] != config:
+            raise ValueError("Initial server must match the supplied config")
         self.config = config
         self.debug_enabled = debug
         self.contexts: list[Context] = []
@@ -166,14 +200,14 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.sub_title = f"{self.config.user}@{self.config.host}"
+        self.sub_title = f"{self.server_name} · {self.config.user}@{self.config.host}"
         self._ui_ready = True
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Let the command palette handle its own editing and submit keys."""
-        if self._ui_ready and isinstance(self.screen, CommandPalette) and action in {"open_shell", "previous_domain", "next_domain", "hide_help_panel"}:
+        if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen)) and action in {"open_shell", "previous_domain", "next_domain", "hide_help_panel"}:
             return False
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
@@ -257,10 +291,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.push_screen(MessageScreen("Error", message))
 
     @work(exclusive=True, group="refresh")
-    async def _refresh(self, generation: int) -> None:
+    async def _refresh(self, generation: int, config: Config) -> None:
         async def discovery() -> None:
             try:
-                contexts = await asyncio.to_thread(discover_contexts, self.config)
+                contexts = await asyncio.to_thread(discover_contexts, config)
             except WorkspaceManagerError as error:
                 if generation == self._refresh_generation:
                     self.query_one("#status", Static).update(f"Discovery failed: {error}")
@@ -270,7 +304,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
         async def sessions() -> None:
             try:
-                found = await asyncio.to_thread(list_sessions, self.config)
+                found = await asyncio.to_thread(list_sessions, config)
             except WorkspaceManagerError as error:
                 if generation == self._refresh_generation:
                     self.query_one(SessionList).set_error(str(error))
@@ -290,15 +324,19 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             self.query_one("#contexts", OptionList).focus()
         self.query_one("#status", Static).update(f"Found {len(contexts)} directories.")
 
+    def _inspect(self, context: Context) -> None:
+        self._inspect_worker(context, self._refresh_generation, self.config)
+
     @work(exclusive=True, group="inspect")
-    async def _inspect(self, context: Context) -> None:
+    async def _inspect_worker(self, context: Context, generation: int, config: Config) -> None:
         try:
-            inspection = await asyncio.to_thread(inspect_context, self.config, context)
+            inspection = await asyncio.to_thread(inspect_context, config, context)
         except WorkspaceManagerError as error:
-            if context == self.selected:
+            if generation == self._refresh_generation and context == self.selected:
                 self._show_error(error)
             return
-        self._apply_inspection(inspection)
+        if generation == self._refresh_generation:
+            self._apply_inspection(inspection)
 
     def _apply_inspection(self, inspection: ContextInspection) -> None:
         """Apply shallow inspection results on Textual's UI thread."""
@@ -312,7 +350,29 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._refresh_generation += 1
         self.query_one("#status", Static).update("Discovering remote directories…")
         self.query_one(SessionList).set_loading()
-        self._refresh(self._refresh_generation)
+        self._refresh(self._refresh_generation, self.config)
+
+    def action_select_server(self) -> None:
+        self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
+
+    def _switch_server(self, name: str | None) -> None:
+        if name is None or name == self.server_name:
+            return
+        self.server_name = name
+        self.config = self.servers[name]
+        self._refresh_generation += 1
+        self.contexts = []
+        self.selected = None
+        self.inspection = None
+        self._active_domain = "All"
+        self.sub_title = f"{name} · {self.config.user}@{self.config.host}"
+        self.query_one("#filter", Input).value = ""
+        self.query_one("#terminals", Input).value = str(self.config.default_panes)
+        self.query_one("#directory-title", Static).update(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}")
+        self._render_domain_nav()
+        self._render_contexts()
+        self.query_one(SessionList).set_loading()
+        self.action_refresh()
 
     def action_inspect(self) -> None:
         if self.selected is not None:
@@ -344,7 +404,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def _handoff(self, context: Context, operation: Callable[[Config, Context], int]) -> None:
         """Close the UI before the CLI gives SSH the current terminal."""
-        self.exit(LaunchRequest(context, operation))
+        self.exit(LaunchRequest(context, operation, self.config if len(self.servers) > 1 else None))
 
     def _terminal_count(self) -> int | None:
         value = self.query_one("#terminals", Input).value.strip()
@@ -373,7 +433,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 self._handoff(self.selected, partial(launch_agent, terminals=count))
 
     def on_session_list_selected(self, event: SessionList.Selected) -> None:
-        self.exit(AttachRequest(event.session.identifier, event.session.mode))
+        if event.generation == self.query_one(SessionList).generation:
+            self.exit(AttachRequest(event.session.identifier, event.session.mode, self.config if len(self.servers) > 1 else None))
 
     def action_quit(self) -> None:
         self.exit()

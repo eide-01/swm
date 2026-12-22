@@ -7,6 +7,76 @@ from swm.launcher import launch_agent, open_shell
 from swm.tui import LaunchRequest, WorkspaceApp
 
 
+def test_server_switch_clears_state_and_binds_requests(monkeypatch):
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui import AttachRequest, ServerScreen
+    from swm.tui_sessions import SessionList
+
+    first = Config("one", "user", "/srv", ("projects",), frozenset())
+    second = Config("two", "user", "/srv", ("projects",), frozenset(), 3, "other")
+    item = Context.from_identifier("projects/demo", "/srv", first.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(first, servers={"one": first, "two": second}, server_name="one")
+        seen = []
+        async with app.run_test() as pilot:
+            monkeypatch.setattr(app, "exit", lambda result=None: seen.append(result))
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
+            app._apply_inspection(ContextInspection(item, True, True, True))
+            await pilot.press("s")
+            assert isinstance(app.screen, ServerScreen)
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert app.config == second and app.server_name == "two"
+            assert app.contexts == [] and app.selected is None and app.inspection is None
+            assert app.query_one("#session-options").option_count == 0
+            assert app.query_one("#terminals").value == "3"
+            assert "other" in str(app.query_one("#directory-title").render())
+            app._apply_refresh([item])
+            app._handoff(item, open_shell)
+            assert seen[-1].config == second
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
+            app.query_one("#session-options").focus()
+            await pilot.press("enter")
+            assert seen[-1] == AttachRequest(item.identifier, SessionMode.SHELL, second)
+
+    asyncio.run(scenario())
+
+
+def test_server_switch_rejects_stale_inspection(monkeypatch):
+    import threading
+    import swm.tui as tui
+
+    first = Config("one", "user", "/srv", ("projects",), frozenset())
+    second = Config("two", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", first.allowed_domains)
+    started, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+    def inspect(config, context):
+        started.set()
+        release.wait(3)
+        return ContextInspection(context, True, True, True)
+    monkeypatch.setattr(tui, "inspect_context", inspect)
+
+    async def scenario():
+        app = WorkspaceApp(first, servers={"one": first, "two": second}, server_name="one")
+        async with app.run_test() as pilot:
+            app._apply_refresh([item])
+            app.action_inspect()
+            assert await asyncio.to_thread(started.wait, 2)
+            app._switch_server("two")
+            app._apply_refresh([item])
+            release.set()
+            await pilot.pause(0.2)
+            assert app.inspection is None
+    try:
+        asyncio.run(scenario())
+    finally:
+        release.set()
+
+
 def test_tui_refresh_filter_and_inspect(monkeypatch) -> None:
     config = Config("d11", "remote-user", "/srv/d11", ("projects", "lab"), frozenset())
     demo = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)

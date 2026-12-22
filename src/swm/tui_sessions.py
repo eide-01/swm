@@ -26,14 +26,16 @@ class SessionList(Vertical):
     class Selected(Message):
         """A session was activated, without initiating an SSH connection."""
 
-        def __init__(self, session: SessionInfo) -> None:
+        def __init__(self, session: SessionInfo, generation: int = 0) -> None:
             super().__init__()
             self.session = session
+            self.generation = generation
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._sessions: list[SessionInfo] = []
         self._available = False
+        self.generation = 0
 
     def compose(self) -> ComposeResult:
         yield Static("Loading sessions…", id="session-status", markup=False)
@@ -47,6 +49,7 @@ class SessionList(Vertical):
 
     def set_loading(self) -> None:
         """Clear stale selections while the caller refreshes asynchronously."""
+        self.generation += 1
         self._sessions = []
         self._available = False
         self.remove_class("empty")
@@ -56,6 +59,7 @@ class SessionList(Vertical):
 
     def set_sessions(self, sessions: list[SessionInfo]) -> None:
         """Display results exactly as supplied, including undiscovered sessions."""
+        self.generation += 1
         self._sessions = list(sessions)
         self._available = True
         self.set_class(not self._sessions, "empty")
@@ -75,6 +79,7 @@ class SessionList(Vertical):
 
     def set_error(self, error: str) -> None:
         """Display an error literally and invalidate any old selection."""
+        self.generation += 1
         self._sessions = []
         self._available = False
         self.add_class("empty")
@@ -88,4 +93,4 @@ class SessionList(Vertical):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         if 0 <= event.option_index < len(self._sessions):
-            self.post_message(self.Selected(self._sessions[event.option_index]))
+            self.post_message(self.Selected(self._sessions[event.option_index], self.generation))
