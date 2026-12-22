@@ -59,7 +59,11 @@ def test_server_selector_is_centered(monkeypatch):
                 dialog = app.screen.query_one(".dialog").region
                 screen = app.screen.region
                 assert abs((dialog.x * 2 + dialog.width) - screen.width) <= 1
-                assert abs((dialog.y * 2 + dialog.height) - screen.height) <= 1
+                footer = app.screen.query_one("#server-modal-footer")
+                assert abs((dialog.y * 2 + dialog.height) - (screen.height - footer.region.height)) <= 1
+                assert dialog.bottom <= footer.region.y
+                labels = " ".join(child.render().plain for child in footer.children)
+                assert "Select" in labels and "Cancel" in labels
 
     asyncio.run(scenario())
 
@@ -353,6 +357,58 @@ def test_footer_server_label_switch_and_commands(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
+def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
+    from textual.widgets import Footer
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui import EventsScreen
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            app.query_one(SessionList).set_sessions([SessionInfo(item.identifier, SessionMode.SHELL, False)])
+            await pilot.pause()
+            footer = " ".join(str(child.render()) for child in app.query_one(Footer).children)
+            assert "Errors" in footer and "Open shell" not in footer and "Open agent" not in footer
+            directory_hints = app.query_one("#directory-shortcuts")
+            assert directory_hints.display
+            assert not app.query_one("#session-shortcuts").display
+            global_key = app.query_one(Footer).children[0]
+            directory_key = directory_hints.children[0]
+            for component in ("footer-key--key", "footer-key--description"):
+                global_style = global_key.get_component_rich_style(component)
+                directory_style = directory_key.get_component_rich_style(component)
+                assert (global_style.color, global_style.bold) == (directory_style.color, directory_style.bold)
+                assert global_key.get_component_styles(component).padding == directory_key.get_component_styles(component).padding
+            original_footer = [child.render().plain for child in app.query_one(Footer).children]
+            for focus in ("#filter", "#terminals", "#session-options", "#contexts"):
+                app.query_one(focus).focus()
+                await pilot.pause()
+                assert [child.render().plain for child in app.query_one(Footer).children] == original_footer
+            app.query_one("#session-options").focus()
+            await pilot.pause()
+            assert not directory_hints.display
+            session_hints = app.query_one("#session-shortcuts")
+            assert session_hints.display
+            session_key = session_hints.children[0]
+            assert session_key.get_component_rich_style("footer-key--key").color == global_key.get_component_rich_style("footer-key--key").color
+            await pilot.press("e")
+            assert isinstance(app.screen, EventsScreen)
+            await pilot.press("escape")
+            app.action_show_help_panel()
+            await pilot.pause()
+            keys = str(app.query_one("#keys-list").render())
+            assert "e  Errors" in keys and "Enter  Attach" in keys
+            assert f"Ctrl+D  Open {config.agent}" in keys
+
+    asyncio.run(scenario())
+
+
 def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
     from textual.command import CommandInput, CommandList, CommandPalette
 
@@ -369,6 +425,10 @@ def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
             await pilot.press("ctrl+p")
             await pilot.pause(0.3)
             assert isinstance(app.screen, CommandPalette)
+            footer = app.screen.query_one("#commands-footer")
+            labels = " ".join(child.render().plain for child in footer.children)
+            assert "Select" in labels and "Exit the command palette" in labels
+            assert footer.region.bottom == app.screen.region.bottom
             await pilot.press("k", "e", "y", "s")
             await pilot.pause(0.5)
             assert app.screen.query_one(CommandInput).value == "keys"
@@ -465,7 +525,7 @@ def test_sidebar_content_padding_and_alignment(monkeypatch) -> None:
                 assert info_header.region.y == details_box.region.y
                 assert options.region.x == session_box.content_region.x
                 assert options.region.width == session_box.content_region.width
-                assert options.region.bottom == session_box.content_region.bottom
+                assert options.region.bottom == session_box.content_region.bottom - int(app.query_one('#session-shortcuts').display)
                 assert options.styles.background == session_box.styles.background
                 options.focus()
                 await pilot.pause()
@@ -514,7 +574,7 @@ def test_session_background_is_uniform_when_focused(monkeypatch) -> None:
                     assert background(box.region.bottom - 1) == blank_row
                     if options.region.y > header.region.bottom:
                         assert background(header.region.bottom) == blank_row
-                    assert options.region.bottom == box.content_region.bottom
+                    assert options.region.bottom == box.content_region.bottom - int(app.query_one('#session-shortcuts').display)
 
     asyncio.run(scenario())
 

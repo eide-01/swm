@@ -17,7 +17,7 @@ import time
 from textual import events, work
 from textual.app import App, ComposeResult, SuspendNotSupported, SystemCommand
 from textual.binding import Binding
-from textual.command import CommandPalette
+from textual.command import CommandInput, CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Select, Static
@@ -34,6 +34,7 @@ from .sessions import SessionMode, list_sessions
 from .ssh import resolve_directory
 from .system_status import SystemStatus, collect_system_status
 from .tui_sessions import SessionList
+from .tui_shortcuts import ShortcutKey
 
 
 @dataclass(frozen=True)
@@ -135,9 +136,11 @@ class ServerScreen(ModalScreen[str | None]):
             yield Label("Select workspace source", classes="box-title")
             with Vertical(classes="dialog-body"):
                 yield OptionList(*(escape(name) for name in self.servers), id="server-options")
+        yield Footer(id="server-modal-footer", show_command_palette=False)
 
     def on_mount(self) -> None:
         options = self.query_one(OptionList)
+        _show_enter_binding(options, "Select")
         options.highlighted = list(self.servers).index(self.current)
         options.focus()
 
@@ -146,6 +149,13 @@ class ServerScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+def _show_enter_binding(node, description: str) -> None:
+    """Expose the widget's existing Enter action without changing its behavior."""
+    bindings = node._bindings.key_to_bindings
+    bindings["enter"] = [replace(binding, show=True, description=description) for binding in bindings.get("enter", [])]
+    node.screen.refresh_bindings()
 
 
 def _set_agent_binding(node, action: str, agent: str) -> None:
@@ -285,12 +295,52 @@ class EventsScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
+class CommandsScreen(CommandPalette):
+    """Command palette with the same contextual footer as other dialogs."""
+
+    def compose(self) -> ComposeResult:
+        yield from super().compose()
+        yield Footer(id="commands-footer", show_command_palette=False)
+
+    def on_mount(self) -> None:
+        _show_enter_binding(self.query_one(CommandInput), "Select")
+
+
 class KeysHelpPanel(HelpPanel):
-    """Textual's key help with an explicit keyboard dismissal hint."""
+    """Application shortcuts, using the same labels as the footer and boxes."""
 
     def compose(self) -> ComposeResult:
         yield Static("Esc  Close keys", id="keys-close-hint")
-        yield from super().compose()
+        with VerticalScroll(id="keys-scroll"):
+            yield Static(
+                "GLOBAL\n"
+                "n  Open path\n"
+                "r  Refresh\n"
+                "i  Info\n"
+                "e  Errors\n"
+                "s  Source\n"
+                "Ctrl+P  Commands\n"
+                "q  Quit\n\n"
+                "DIRECTORIES\n"
+                f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\n"
+                "←/→  Change domain\n\n"
+                "SESSIONS\nEnter  Attach\n\n"
+                "TERMINALS\n+/−  Adjust count\nEnter  Open shell",
+                id="keys-list", markup=False,
+            )
+
+
+class GlobalFooter(Footer):
+    """Show the same application bindings regardless of the focused widget."""
+
+    def compose(self) -> ComposeResult:
+        for binding in self.app.BINDINGS:
+            if isinstance(binding, Binding) and binding.show:
+                yield ShortcutKey(binding.key, self.app.get_key_display(binding), binding.description, binding.action)
+
+    def bindings_changed(self, screen) -> None:
+        # The main footer is intentionally independent of focus and modal bindings.
+        pass
 
 
 class ServerFooter(Static):
@@ -370,6 +420,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #details-text { color: #dce5ef; height: auto; padding: 1 1; }
     #lists.narrow #details-text { padding: 0 1; }
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
+    #keys-scroll { height: 1fr; overflow-y: auto; }
+    #keys-list { height: auto; color: #d6dee8; }
+    .box-shortcuts { display: none; height: 1; width: 100%; overflow: hidden hidden; }
+    .box-selection:focus-within .box-shortcuts { display: block; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
     ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
@@ -385,7 +439,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #path-source > SelectOverlay:focus { background-tint: transparent; }
     #path-source SelectCurrent .arrow { color: #a9bfce; }
     #path-input { padding: 0 1; }
-    #path-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    #path-footer, #server-modal-footer, #commands-footer { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
     PathScreen.compact .dialog-body { padding: 0 1; }
     PathScreen.compact #path-source { margin-bottom: 0; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; }
@@ -410,14 +464,14 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("plus", "increase_terminals", "Increase terminals", show=False, priority=True),
         Binding("minus", "decrease_terminals", "Decrease terminals", show=False, priority=True),
-        Binding("enter", "open_shell", "Open shell", priority=True),
-        Binding("ctrl+d", "launch_agent", "Open agent", priority=True),
+        Binding("enter", "open_shell", "Open shell", show=False, priority=True),
+        Binding("ctrl+d", "launch_agent", "Open agent", show=False, priority=True),
         Binding("n", "open_path", "Open path"),
         Binding("r", "refresh", "Refresh"),
         Binding("s", "select_server", "Server", show=False),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
         Binding("i", "inspect", "Info"),
-        Binding("e", "system_events", "Events", show=False),
+        Binding("e", "system_events", "Errors"),
         Binding("m", "system_summary", "System status", show=False),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("q", "quit", "Quit"),
@@ -464,6 +518,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         with Horizontal(id="directory-heading"):
                             yield Static("", id="directory-title", classes="box-title", markup=False)
                         yield OptionList(id="contexts")
+                        with Horizontal(id="directory-shortcuts", classes="box-shortcuts"):
+                            yield ShortcutKey("enter", self.get_key_display(Binding("enter", "open_shell", "Open shell")), "Open shell", "open_shell")
+                            yield ShortcutKey("ctrl+d", self.get_key_display(Binding("ctrl+d", "launch_agent", "Open agent")), f"Open {self.config.agent}", "launch_agent", classes="directory-agent-key")
                 with Vertical(id="sidebar"):
                     yield SessionList(classes="box-selection")
                     with Vertical(id="details", classes="box-info"):
@@ -476,13 +533,14 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         yield Static("Loading…", id="system-overview-content", markup=False)
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
-            yield Footer(show_command_palette=False)
+            yield GlobalFooter(show_command_palette=False)
             yield ServerFooter(id="server-footer")
 
     def on_mount(self) -> None:
         self.sub_title = f"{self.server_name} · {self.config.root if self.config.type == 'local' else f'{self.config.user}@{self.config.host}'}"
         self._render_server_footer()
         self._render_directory_heading()
+        self._render_directory_shortcuts()
         self._render_domain_nav()
         self._ui_ready = True
         self.set_interval(1, self._schedule_system_refresh)
@@ -534,6 +592,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             status.update(f"Configuration not applied: {error}")
             return
         status.update("Configuration valid. Restart SWM to apply changes.")
+
+    def action_command_palette(self) -> None:
+        if self.use_command_palette and not CommandPalette.is_open(self):
+            self.push_screen(CommandsScreen(id="--command-palette"))
 
     def action_show_help_panel(self) -> None:
         if not self.screen.query(HelpPanel):
@@ -745,6 +807,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def _render_directory_heading(self) -> None:
         self.query_one("#directory-title", Static).update(f"{self.server_name.upper()}:{self.config.root}")
 
+    def _render_directory_shortcuts(self) -> None:
+        key = self.query_one(".directory-agent-key", ShortcutKey)
+        key.description = f"Open {self.config.agent}"
+        key.refresh(layout=True)
+
     def _render_server_footer(self) -> None:
         self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Source: {escape(self.server_name)}")
 
@@ -781,6 +848,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.query_one("#filter", Input).value = ""
         self.query_one("#terminals", Input).value = str(self.config.default_panes)
         self._render_directory_heading()
+        self._render_directory_shortcuts()
         self._render_domain_nav()
         self._render_contexts()
         self.query_one(SessionList).set_loading()

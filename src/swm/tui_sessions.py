@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
+from textual.binding import Binding
 from textual.message import Message
 from textual.widgets import OptionList, Static
 
 from .sessions import SessionInfo
+from .tui_shortcuts import ShortcutKey
 
 
 def format_session(session: SessionInfo) -> Text:
@@ -51,6 +53,8 @@ class SessionList(Vertical):
     def compose(self) -> ComposeResult:
         yield Static("Loading sessions…", id="session-status", classes="box-title", markup=False)
         yield OptionList(id="session-options")
+        with Horizontal(id="session-shortcuts", classes="box-shortcuts"):
+            yield ShortcutKey("enter", self.app.get_key_display(Binding("enter", "attach", "Attach")), "Attach", "attach")
 
     def count_for(self, identifier: str) -> int | None:
         """Count existing sessions for a directory, or None if data is unavailable."""
