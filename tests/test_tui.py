@@ -368,11 +368,15 @@ def test_directory_controls_share_left_column_and_reflow(monkeypatch) -> None:
             assert app.query_one("#domain-nav").parent is directory
             assert toolbar.region.right <= directory.region.right
             assert sessions.region.x > toolbar.region.right
+            overview = app.query_one("#system-overview")
+            assert overview.region.x > app.query_one("#sidebar").region.right
+            assert overview.display
             assert sessions.region.y < app.query_one("#contexts").region.y
             assert app.query_one("#filter").region.right <= app.query_one("#terminals").region.x
             await pilot.resize_terminal(80, 24)
             await pilot.pause()
             assert app.query_one("#session-options").region.y > directory.region.bottom
+            assert not overview.display
             assert app.query_one("#contexts").region.height >= 3
             assert app.query_one("#terminals").region.right <= directory.region.right
 

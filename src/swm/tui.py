@@ -206,8 +206,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #domain-nav { color: #b7c8d8; height: 1; margin-bottom: 1; padding-left: 1; }
     #lists { height: 1fr; layout: horizontal; }
     #directory-panel { width: 1fr; height: 1fr; }
-    #sidebar { width: 40%; min-width: 35; height: 1fr; margin-left: 2; }
+    #sidebar { width: 30%; min-width: 35; height: 1fr; margin-left: 2; }
+    #system-overview { width: 20%; height: 1fr; margin-left: 2; border: tall #26384b; border-top: none; background: #101923; }
+    #system-overview-title { height: 1; padding: 0 1; color: #0c1219; background: #70d6c4; text-style: bold; }
     #lists.narrow { layout: vertical; }
+    #lists.narrow #system-overview { display: none; }
     #lists.narrow #directory-panel { width: 1fr; height: 2fr; }
     #lists.narrow #sidebar { width: 1fr; min-width: 0; height: 1fr; margin: 1 0 0 0; }
     #lists.narrow #sidebar.info-open { height: 9; }
@@ -290,6 +293,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         yield Static("DIRECTORY INFO", id="details-kicker")
                         with VerticalScroll(id="details-scroll"):
                             yield Static("", id="details-text")
+                with Vertical(id="system-overview"):
+                    yield Static("System Overview", id="system-overview-title")
             yield Static("", id="status", markup=False)
         with Horizontal(id="footer-bar"):
             yield Footer(show_command_palette=False)
