@@ -7,6 +7,59 @@ from swm.tui import WorkspaceApp
 from swm.tui_sessions import SessionList
 
 
+def test_workspace_focus_is_visually_suspended_and_restored_for_modals(monkeypatch):
+    config = Config('host', 'user', '/srv', ('projects',), frozenset())
+    monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda self: None)
+    monkeypatch.setattr(WorkspaceApp, '_schedule_system_refresh', lambda self: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            workspace = app.screen
+            neutral = workspace.query_one('#details').styles.border.left
+            for focus, box, hint in (
+                ('#contexts', '#directory-box', '#directory-shortcut-bar'),
+                ('#filter', '#directory-box', '#directory-shortcut-bar'),
+                ('#terminals', '#directory-box', '#directory-shortcut-bar'),
+                ('#session-options', 'SessionList', '#session-shortcuts'),
+                ('#system-overview-scroll', '#system-overview', '#system-shortcuts'),
+            ):
+                widget = workspace.query_one(focus)
+                panel = workspace.query_one(box)
+                widget.focus()
+                await pilot.pause()
+                assert panel.styles.border.left != neutral
+                assert workspace.query_one(hint).display
+                app.action_select_server()
+                await pilot.pause()
+                assert workspace.has_class('workspace-inactive')
+                assert panel.styles.border.left == neutral
+                assert not workspace.query_one(hint).display
+                if focus == '#filter':
+                    assert widget.styles.border.left == neutral
+                if focus == '#terminals':
+                    assert workspace.query_one('#pane-control').styles.border.left == neutral
+                    assert not widget.styles.border.left[0]
+                await pilot.press('escape')
+                await pilot.pause()
+                assert app.focused is widget
+                assert not workspace.has_class('workspace-inactive')
+                assert panel.styles.border.left != neutral
+                assert workspace.query_one(hint).display
+
+            app.action_show_help_panel()
+            await pilot.pause()
+            await pilot.press('ctrl+p')
+            assert workspace.has_class('workspace-inactive')
+            await pilot.press('escape')
+            assert workspace.has_class('workspace-inactive')
+            await pilot.press('escape')
+            assert not workspace.has_class('workspace-inactive')
+            assert app.focused is workspace.query_one('#system-overview-scroll')
+
+    asyncio.run(scenario())
+
+
 def test_box_roles_share_surface_and_keep_interaction_states(monkeypatch):
     config = Config('host', 'user', '/srv', ('projects',), frozenset())
     monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda self: None)

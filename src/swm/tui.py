@@ -402,6 +402,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     """Master-detail TUI backed exclusively by the reusable application core."""
 
     TITLE = "SWM — SSH Workspace Manager"
+    SUSPENDED_SCREEN_CLASS = "workspace-inactive"
     CSS = """
     Screen { background: #0c1219; color: #e9eef5; }
     Header { background: #111d29; color: #f4f8fc; text-style: bold; }
@@ -513,6 +514,21 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     .dialog-title { width: 1fr; height: 1; padding: 0 1; color: #e4f2f1; background: #274351; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
+    /* Keep focus for restoration, but don't present the obscured workspace as active. */
+    Screen.workspace-inactive .box-input:focus, Screen.workspace-inactive .box-input:focus-within,
+    Screen.workspace-inactive #pane-control:focus-within, Screen.workspace-inactive Input:focus { border: tall #456174; }
+    Screen.workspace-inactive #terminals:focus { border: none; }
+    Screen.workspace-inactive .box-selection:focus-within,
+    Screen.workspace-inactive #directory-box.directory-active,
+    Screen.workspace-inactive #system-overview:focus-within {
+        border-left: tall #456174; border-right: tall #456174; border-bottom: tall #456174;
+    }
+    Screen.workspace-inactive .box-selection:focus-within .box-title,
+    Screen.workspace-inactive #directory-box.directory-active .box-title,
+    Screen.workspace-inactive #system-overview:focus-within .box-title { color: #f4f8fc; background: #456174; }
+    Screen.workspace-inactive .box-selection:focus-within .box-shortcuts,
+    Screen.workspace-inactive #directory-box.directory-active .box-shortcuts,
+    Screen.workspace-inactive #system-overview:focus-within .box-shortcuts { display: none; }
     """
     BINDINGS = [
         Binding("tab", "workspace_focus_next", "Next area", show=False, priority=True),
