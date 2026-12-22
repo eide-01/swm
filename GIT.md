@@ -1,12 +1,8 @@
 # Git, CI and releases
 
-## Migration status
-
-The CI and release workflows are on `main`. `develop` is retained during the transition until the release process has been verified. GitHub Release publication has not yet been exercised end to end.
-
 ## Branching and pull requests
 
-After migration, `main` is the only permanent branch. Start changes on a short-lived branch from an up-to-date `main` and open a pull request targeting `main`. Run relevant tests locally, check the PR's CI result, review the change, then merge and remove the temporary branch. A normal merge does not publish a release.
+`main` is the only permanent branch. Start changes on a short-lived branch from an up-to-date `main` and open a pull request targeting `main`. Run relevant tests locally, check the PR's CI result, review the change, then merge and remove the temporary branch. A normal merge does not publish a release.
 
 Branch protection and required checks depend on GitHub repository settings and plan availability. When they cannot be enforced, contributors must follow this process and check CI manually. Never assume a green check replaces review or validates an untested release.
 
