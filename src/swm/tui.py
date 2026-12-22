@@ -7,10 +7,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from datetime import datetime
+import os
+from pathlib import Path
+import shlex
+import subprocess
 import time
 
 from textual import events, work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SuspendNotSupported, SystemCommand
 from textual.binding import Binding
 from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -18,7 +22,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Select, Static
 from rich.markup import escape
 
-from .config import Config
+from .config import DEFAULT_CONFIG_PATH, Config, load_configs
 from .contexts import Context
 from .discovery import discover_contexts
 from .errors import WorkspaceManagerError
@@ -301,8 +305,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, config: Config, debug: bool = False, *, servers: Mapping[str, Config] | None = None, server_name: str | None = None) -> None:
+    def __init__(self, config: Config, debug: bool = False, *, servers: Mapping[str, Config] | None = None, server_name: str | None = None, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
         super().__init__()
+        self.config_path = config_path
         self.servers = dict(servers) if servers is not None else {"default": config}
         self.server_name = server_name if server_name is not None else next(iter(self.servers))
         if self.server_name not in self.servers or self.servers[self.server_name] != config:
@@ -376,6 +381,36 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
         return super().check_action(action, parameters)
+
+    def get_system_commands(self, screen):
+        yield from super().get_system_commands(screen)
+        if screen is self.screen_stack[0]:
+            yield SystemCommand("Edit configuration", "Open the local configuration file in an editor", self.action_edit_configuration)
+
+    def action_edit_configuration(self) -> None:
+        """Edit and validate the on-disk configuration without changing active state."""
+        status = self.query_one("#status", Static)
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano"
+        try:
+            command = shlex.split(editor)
+            if not command:
+                raise ValueError("Editor command is empty")
+            launch_error = None
+            with self.suspend():
+                try:
+                    result = subprocess.run([*command, str(self.config_path)], check=False)
+                except OSError as error:
+                    launch_error = error
+            if launch_error is not None:
+                raise launch_error
+            if result.returncode:
+                status.update(f"Editor exited with status {result.returncode}; configuration remains unchanged in SWM.")
+                return
+            load_configs(self.config_path)
+        except (OSError, ValueError, SuspendNotSupported, WorkspaceManagerError) as error:
+            status.update(f"Configuration not applied: {error}")
+            return
+        status.update("Configuration valid. Restart SWM to apply changes.")
 
     def action_show_help_panel(self) -> None:
         if not self.screen.query(HelpPanel):

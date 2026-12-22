@@ -159,6 +159,8 @@ swm --config /path/to/config.toml
 swm --config /path/to/config.toml list
 ```
 
+In the TUI, open Commands with `Ctrl+P` and choose **Edit configuration** to edit the local configuration file used for the current invocation. SWM uses `$VISUAL`, then `$EDITOR`, or `nano` if neither is set; the editor must run in the terminal. After the editor exits, SWM validates the saved file. Restart SWM to apply valid changes. If validation fails, the current in-memory configuration remains active; reopen the file to correct it before restarting.
+
 ## Start the terminal interface
 
 ```bash

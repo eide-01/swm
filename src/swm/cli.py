@@ -54,7 +54,7 @@ def callback(
         return
     configs = load_configs(config)
     selected = None if ctx.invoked_subcommand == "servers" and server is None else configs.select(server)
-    ctx.obj = {"config": selected, "configs": configs, "server_name": server or configs.default_server, "debug": debug}
+    ctx.obj = {"config": selected, "configs": configs, "server_name": server or configs.default_server, "config_path": config.absolute(), "debug": debug}
     if ctx.invoked_subcommand is None:
         tui(ctx)
 
@@ -208,7 +208,7 @@ def tui(ctx: typer.Context) -> None:
     from .tui import AttachRequest, LaunchRequest, WorkspaceApp
 
     config = _config(ctx)
-    request = WorkspaceApp(config, debug=ctx.obj["debug"], servers=ctx.obj["configs"].servers, server_name=ctx.obj["server_name"]).run()
+    request = WorkspaceApp(config, debug=ctx.obj["debug"], servers=ctx.obj["configs"].servers, server_name=ctx.obj["server_name"], config_path=ctx.obj["config_path"]).run()
     try:
         if isinstance(request, LaunchRequest):
             request.operation(request.config or config, request.context)
