@@ -7,6 +7,29 @@ from swm.tui import WorkspaceApp
 from swm.tui_sessions import SessionList
 
 
+def test_terminal_stepper_text_weight(monkeypatch):
+    config = Config('host', 'user', '/srv', ('projects',), frozenset())
+    monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda self: None)
+    monkeypatch.setattr(WorkspaceApp, '_schedule_system_refresh', lambda self: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(80, 24)) as pilot:
+            for focus in ('#contexts', '#terminals', '#pane-decrease', '#pane-increase'):
+                app.query_one(focus).focus()
+                await pilot.pause()
+                for selector, character, bold in (
+                    ('#terminals', '2', True),
+                    ('#pane-decrease', '−', False),
+                    ('#pane-increase', '+', False),
+                ):
+                    segments = app.query_one(selector).render_line(0)
+                    segment = next(segment for segment in segments if character in segment.text)
+                    assert bool(segment.style and segment.style.bold) is bold
+
+    asyncio.run(scenario())
+
+
 def test_workspace_focus_is_visually_suspended_and_restored_for_modals(monkeypatch):
     config = Config('host', 'user', '/srv', ('projects',), frozenset())
     monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda self: None)

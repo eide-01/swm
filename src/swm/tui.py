@@ -430,9 +430,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #pane-control { width: 26; height: 3; margin-left: 1; align: center middle; }
     #terminal-label { width: 10; height: 1; color: $text-disabled; }
     #pane-control:focus-within { border: tall #70d6c4; }
-    #pane-control > Button { width: 3; min-width: 3; height: 1; min-height: 1; padding: 0; border: none; background: #101923; color: #dce5ef; }
-    #pane-control > Button:hover, #pane-control > Button:focus { background: #1a3142; color: #ffffff; }
-    #terminals { width: 5; height: 1; border: none; padding: 0 0 0 2; background: #101923; }
+    #pane-control > Button { width: 3; min-width: 3; height: 1; min-height: 1; padding: 0; border: none; background: #101923; color: #dce5ef; text-style: none; }
+    #pane-control > Button:hover, #pane-control > Button:focus { background: #1a3142; color: #ffffff; text-style: none; }
+    #terminals { width: 5; height: 1; border: none; padding: 0 0 0 2; background: #101923; text-style: bold; }
     #terminals:focus { border: none; }
     Input { background: #101923; color: #e9eef5; border: tall #456174; }
     Input:focus { border: tall #70d6c4; }
