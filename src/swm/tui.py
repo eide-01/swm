@@ -712,8 +712,15 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.query_one("#contexts", OptionList).action_cursor_down()
 
     def get_system_commands(self, screen):
-        yield from super().get_system_commands(screen)
+        for command in super().get_system_commands(screen):
+            if command.title not in {"Screenshot", "Maximize", "Minimize"}:
+                yield command
         if screen is self.screen_stack[0]:
+            yield SystemCommand("Open path", "Open a directory by path on a configured source", self.action_open_path)
+            yield SystemCommand("Refresh", "Refresh directories, sessions and system status", self.action_refresh)
+            yield SystemCommand("Source", "Select the active workspace source", self.action_select_server)
+            yield SystemCommand("Errors", "View recent error and critical events", self.action_system_events)
+            yield SystemCommand("Commands", "Open the command palette", self.action_command_palette)
             yield SystemCommand("Edit configuration", "Open the local configuration file in an editor", self.action_edit_configuration)
 
     def action_edit_configuration(self) -> None:

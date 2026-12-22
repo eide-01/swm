@@ -416,6 +416,39 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
     asyncio.run(scenario())
 
 
+def test_command_palette_includes_footer_actions_and_errors(monkeypatch) -> None:
+    from textual.command import CommandInput, CommandList, CommandPalette
+    from swm.tui import EventsScreen, ServerScreen
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            workspace = app.screen
+            titles = {command.title for command in app.get_system_commands(workspace)}
+            assert {"Open path", "Refresh", "Source", "Errors", "Commands", "Quit", "Keys", "Edit configuration"} <= titles
+            assert not {"Screenshot", "Maximize", "Minimize"} & titles
+            app.query_one("#filter").focus()
+            for search, screen_type in (("Errors", EventsScreen), ("Source", ServerScreen)):
+                await pilot.press("ctrl+p")
+                await pilot.pause(0.2)
+                assert isinstance(app.screen, CommandPalette)
+                app.screen.query_one(CommandInput).value = search
+                await pilot.pause(0.4)
+                commands = app.screen.query_one(CommandList)
+                assert commands.option_count > 0
+                assert search in str(commands.get_option_at_index(0).prompt)
+                await pilot.press("enter")
+                await pilot.pause(0.2)
+                assert isinstance(app.screen, screen_type)
+                await pilot.press("escape")
+                assert app.focused is app.query_one("#filter")
+
+    asyncio.run(scenario())
+
+
 def test_command_palette_search_execute_and_escape(monkeypatch) -> None:
     from textual.command import CommandInput, CommandList, CommandPalette
     from swm.tui import KeysScreen
