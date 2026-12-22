@@ -286,6 +286,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     BINDINGS = [
         Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
+        Binding("plus", "increase_terminals", "Increase terminals", show=False, priority=True),
+        Binding("minus", "decrease_terminals", "Decrease terminals", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("ctrl+d", "launch_agent", "Agent", priority=True),
         Binding("n", "open_path", "Open path"),
@@ -363,6 +365,12 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         """Let the command palette handle its own editing and submit keys."""
         if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain", "hide_help_panel"}:
             return False
+        if action in {"increase_terminals", "decrease_terminals"}:
+            return self._ui_ready and self.screen is self.screen_stack[0] and self.focused in (
+                self.query_one("#terminals", Input),
+                self.query_one("#pane-decrease", Button),
+                self.query_one("#pane-increase", Button),
+            )
         if action == "open_shell" and self._ui_ready and isinstance(self.focused, Button):
             return False
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
@@ -690,6 +698,12 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def action_quit(self) -> None:
         self.exit()
+
+    def action_increase_terminals(self) -> None:
+        self._adjust_terminals(1)
+
+    def action_decrease_terminals(self) -> None:
+        self._adjust_terminals(-1)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id in {"pane-decrease", "pane-increase"}:

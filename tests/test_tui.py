@@ -674,6 +674,15 @@ def test_pane_stepper_mouse_keyboard_and_invalid_input(monkeypatch):
             app.query_one("#pane-increase").focus()
             await pilot.press("enter")
             assert count.value == "13"
+            count.focus()
+            await pilot.press("plus", "minus", "minus")
+            assert count.value == "12"
+            count.value = "1"
+            await pilot.press("minus")
+            assert count.value == "1"
+            app.query_one("#filter").focus()
+            await pilot.press("plus", "minus")
+            assert app.query_one("#filter").value == "+-"
             await pilot.pause(0.3)
             count.value = "invalid"
             await pilot.click("#pane-increase")
