@@ -366,22 +366,30 @@ def test_directory_info_counts_sessions_and_tracks_availability(monkeypatch) -> 
                 SessionInfo(second.identifier, SessionMode.SHELL, False),
             ])
             await pilot.pause()
-            text = str(app.query_one("#details-text").render())
+            rendered = app.query_one("#details-text").render()
+            text = str(rendered)
             assert "demo" in text and "/srv/projects/demo" in text
             assert "Relative:" not in text and "Remote:" not in text
             assert "Active sessions: 2" in text
             assert "Accessible: yes" in text and "Compose: no" in text and "Git: yes" in text
+            bold_text = [text[span.start:span.end] for span in rendered.spans if str(span.style) in {"b", "bold"}]
+            assert bold_text == ["demo", "2", "yes", "no", "yes"]
             assert "3 sessions" in str(app.query_one("#session-status").render())
             app.query_one("#contexts").highlighted = 1
             await pilot.pause()
-            text = str(app.query_one("#details-text").render())
+            rendered = app.query_one("#details-text").render()
+            text = str(rendered)
             assert "Active sessions: 1" in text and "Accessible: unknown" in text
+            assert all(text[span.start:span.end] != "unknown" for span in rendered.spans)
             view.set_error("offline")
             await pilot.pause()
             assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())
             view.set_sessions([])
             await pilot.pause()
-            assert "Active sessions: 0" in str(app.query_one("#details-text").render())
+            rendered = app.query_one("#details-text").render()
+            text = str(rendered)
+            assert "Active sessions: 0" in text
+            assert any(text[span.start:span.end] == "0" and str(span.style) in {"b", "bold"} for span in rendered.spans)
             view.set_loading()
             await pilot.pause()
             assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())

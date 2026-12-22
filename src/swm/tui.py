@@ -127,6 +127,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("space", "launch_agent", "Agent"),
         Binding("r", "refresh", "Refresh"),
+        Binding("ctrl+p", "command_palette", "Commands", priority=True),
         Binding("i", "inspect", "Info"),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
         Binding("q", "quit", "Quit"),
@@ -238,10 +239,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             return
         item = self.selected
         count = self.query_one(SessionList).count_for(item.identifier)
-        session_count = str(count) if count is not None else "unavailable"
+        session_count = f"[b]{count}[/b]" if count is not None else "unavailable"
         inspection = self.inspection if self.inspection and self.inspection.context == item else None
         def state(value: bool | None) -> str:
-            return "unknown" if value is None else "yes" if value else "no"
+            return "unknown" if value is None else "[b]yes[/b]" if value else "[b]no[/b]"
         lines = [f"[b]{escape(item.name)}[/b]", escape(item.remote_path), "", f"Active sessions: {session_count}", "", f"Accessible: {state(inspection.accessible if inspection else None)}", f"Compose: {state(inspection.compose_present if inspection else None)}", f"Git: {state(inspection.git_present if inspection else None)}"]
         panel.update("\n".join(lines))
 
