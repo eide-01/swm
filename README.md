@@ -97,7 +97,7 @@ agent = "pi"
 | `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
 | `workspace.default_panes` | Default minimum number of terminals; any positive integer. Defaults to `2`. |
 | `workspace.pane_rows` | Maximum number of panes per column in pane layout; any positive integer. Defaults to `2`. |
-| `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
+| `workspace.agent` | Executable started by the TUI's Ctrl+D action and `swm agent`. Defaults to `pi`. |
 
 For multiple servers, use named profiles instead of `[server]`:
 
@@ -127,7 +127,30 @@ agent = "claude"
 
 Server names are SWM identifiers, independent of SSH aliases. Global `[domains]`, `[discovery]` and `[workspace]` settings can be shared; per-server `[servers.NAME.domains]`, `[servers.NAME.discovery]` and `[servers.NAME.workspace]` tables override their individual keys. The compact `domains` and `exclude` lists shown above are alternatives for the domain and exclusion settings. Each server needs an effective non-empty `allowed` domain list. With multiple servers, set `default_server` or select one explicitly with `--server`; a single server is selected automatically. The original `[server]` configuration remains supported as the server named `default`, but cannot be mixed with `[servers]`.
 
-An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
+A named source can also use local directories without SSH:
+
+```toml
+[servers.local]
+type = "local"
+root = "/home/miche"
+domains = ["projects"]
+```
+
+This discovers directories under `/home/miche/projects` and runs commands and managed tmux sessions on the local machine. Install `tmux` locally, along with any agent you want to launch. Local sources do not require `host` or `user`; SSH sources default to `type = "ssh"` and keep their existing configuration. Select the source with `swm --server local` or from the TUI selector.
+
+When project directories are direct children of the root rather than inside domains, set `project_depth = 0` on the source:
+
+```toml
+[servers.local-projects]
+type = "local"
+root = "/home/miche/Projects"
+project_depth = 0
+exclude = []
+```
+
+In this mode domains are ignored and not required; direct child directory names are project identifiers. Exclusions must be direct child names (for example `exclude = ["archive"]`). Override any inherited domain-style exclusions with `exclude = []` if necessary. The default `project_depth = 1` retains the domain-based layout and `domain/project` exclusions. The root must always be absolute. Both layouts support local and SSH sources.
+
+An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the selected workspace source.
 
 Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
 
@@ -150,7 +173,8 @@ The left column groups search, pane count, domain filters, and directories. Mana
 | Any list | `Tab` / `Shift+Tab` | Move between focusable controls. |
 | Directory list | Up / Down | Select a directory. |
 | Directory list | `Enter` | Open or resume its shell session. |
-| Directory list | `Space` | Open or resume its configured agent session. |
+| Directory list | `Ctrl+D` | Open or resume its configured agent session. |
+| Directory list | `N` | Open a directory by path on a configured source. |
 | Directory list | `i` | Inspect the selected directory. |
 | Pane-count field | `1`–`4`, then `Enter` | Set the minimum pane count and open the selected directory's shell. |
 | Session list | `Enter` | Attach to the selected existing session. |
@@ -159,6 +183,8 @@ The left column groups search, pane count, domain filters, and directories. Mana
 | Lists | `s` | Select the active server. |
 
 Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
+
+The path dialog accepts absolute paths and `~/` paths, including spaces, on any configured local or SSH source. Paths may be outside the discovery root. Enter opens a shell, Ctrl+D opens the configured agent, and Esc cancels. The directory must exist and be accessible. Manual sessions appear in the session list and can be reattached.
 
 Opening a workspace closes the TUI before SSH takes over the terminal. The TUI does not reopen automatically after you detach or exit; run `swm` again to return.
 

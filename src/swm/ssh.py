@@ -45,24 +45,29 @@ def ssh_destination(config: Config) -> str:
 
 def run_ssh(config: Config, remote_command: str, timeout: int = DEFAULT_TIMEOUT) -> subprocess.CompletedProcess[str]:
     """Run a non-interactive SSH command and map failures to ``SSHError``."""
-    args = ["ssh", *_connection_options(timeout, batch_mode=True), ssh_destination(config), remote_command]
+    args = (["sh", "-c", remote_command] if config.type == "local" else
+            ["ssh", *_connection_options(timeout, batch_mode=True), ssh_destination(config), remote_command])
     try:
         result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise SSHError(f"SSH connection failed: {error}") from error
+        operation = "Local command" if config.type == "local" else "SSH connection"
+        raise SSHError(f"{operation} failed: {error}") from error
     if result.returncode != 0:
-        detail = result.stderr.strip() or "SSH command failed without details"
-        raise SSHError(f"SSH command failed: {detail}")
+        operation = "Local command" if config.type == "local" else "SSH command"
+        detail = result.stderr.strip() or f"{operation} failed without details"
+        raise SSHError(f"{operation} failed: {detail}")
     return result
 
 
 def run_ssh_interactive(config: Config, remote_command: str) -> int:
     """Run an interactive TTY session with SSH keepalives and no process timeout."""
     try:
-        args = ["ssh", "-t", *_connection_options(batch_mode=False), ssh_destination(config), remote_command]
+        args = (["sh", "-c", remote_command] if config.type == "local" else
+                ["ssh", "-t", *_connection_options(batch_mode=False), ssh_destination(config), remote_command])
         return subprocess.run(args, check=False).returncode
     except OSError as error:
-        raise SSHError(f"Unable to start SSH: {error}") from error
+        operation = "local command" if config.type == "local" else "SSH"
+        raise SSHError(f"Unable to start {operation}: {error}") from error
 
 
 def check_reachable(config: Config) -> bool:
@@ -71,6 +76,27 @@ def check_reachable(config: Config) -> bool:
     except SSHError:
         return False
     return True
+
+
+def resolve_directory(config: Config, path: str) -> str:
+    """Resolve an explicitly supplied directory on the selected source."""
+    if not isinstance(path, str) or not path or any(ord(c) < 32 or ord(c) == 127 for c in path):
+        raise SSHError("Enter an absolute path without control characters.")
+    if path == "~":
+        argument = '"$HOME"'
+    elif path.startswith("~/"):
+        argument = '"$HOME"/' + shlex.quote(path[2:])
+    elif path.startswith("/"):
+        argument = shlex.quote(path)
+    else:
+        raise SSHError("Enter an absolute path or a path beginning with ~/.")
+    command = f'cd -- {argument} && test -r . && test -x . && pwd -P'
+    # POSIX sh implementations do not all accept cd --; absolute paths never begin with '-'.
+    command = command.replace('cd -- ', 'cd ', 1)
+    result = run_ssh(config, command).stdout.rstrip("\n")
+    if not result.startswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in result):
+        raise SSHError("Unable to resolve directory safely.")
+    return result
 
 
 def directory_exists(config: Config, remote_path: str) -> bool:

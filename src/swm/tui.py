@@ -13,7 +13,7 @@ from textual.binding import Binding
 from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Static
+from textual.widgets import Button, Footer, Header, HelpPanel, Input, Label, OptionList, Select, Static
 from rich.markup import escape
 
 from .config import Config
@@ -23,6 +23,7 @@ from .errors import WorkspaceManagerError
 from .inspection import ContextInspection, inspect_context
 from .launcher import launch_agent, open_shell
 from .sessions import SessionMode, list_sessions
+from .ssh import resolve_directory
 from .tui_sessions import SessionList
 
 
@@ -56,7 +57,7 @@ class ServerScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
-            yield Label("Select remote server", classes="dialog-title")
+            yield Label("Select workspace source", classes="dialog-title")
             yield OptionList(*(escape(name) for name in self.servers), id="server-options")
 
     def on_mount(self) -> None:
@@ -69,6 +70,77 @@ class ServerScreen(ModalScreen[str | None]):
 
     def action_cancel(self) -> None:
         self.dismiss(None)
+
+
+class PathScreen(ModalScreen[LaunchRequest | None]):
+    """Open a manually entered path on a configured source."""
+
+    BINDINGS = [Binding("escape", "cancel", "Cancel", priority=True),
+                Binding("enter", "shell", "Shell", priority=True),
+                Binding("ctrl+d", "agent", "Agent", priority=True)]
+
+    def __init__(self, servers: Mapping[str, Config], current: str, count: int) -> None:
+        super().__init__()
+        self.servers = servers
+        self.current = current
+        self.count = count
+        self.busy = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label("Open directory path", classes="dialog-title")
+            yield Select([(f"{name} · {'local' if config.type == 'local' else config.user + '@' + config.host}", name)
+                          for name, config in self.servers.items()], value=self.current, allow_blank=False, id="path-source")
+            yield Input(placeholder="/absolute/path or ~/path", id="path-input")
+            yield Static("Enter  Shell  ·  Ctrl+D  Agent  ·  Esc  Cancel", markup=False)
+            yield Static("", id="path-error", markup=False)
+
+    def on_mount(self) -> None:
+        self.query_one("#path-input", Input).focus()
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # Enter belongs to Select while choosing a source, not to the launcher.
+        if action == "shell" and self.focused is not self.query_one("#path-input", Input):
+            return False
+        return super().check_action(action, parameters)
+
+    def action_shell(self) -> None:
+        self._start(False)
+
+    def action_agent(self) -> None:
+        self._start(True)
+
+    def _start(self, agent: bool) -> None:
+        if self.busy:
+            return
+        source = self.query_one("#path-source", Select).value
+        if not isinstance(source, str) or source not in self.servers:
+            return
+        self.busy = True
+        self.query_one("#path-input", Input).disabled = True
+        self.query_one("#path-source", Select).disabled = True
+        self.query_one("#path-error", Static).update("Checking directory…")
+        self._resolve(self.query_one("#path-input", Input).value, source, agent)
+
+    @work(exclusive=True, group="path-resolution")
+    async def _resolve(self, path: str, source: str, agent: bool) -> None:
+        config = self.servers[source]
+        try:
+            resolved = await asyncio.to_thread(resolve_directory, config, path)
+            context = Context.from_path(resolved, config.root, config.allowed_domains)
+        except WorkspaceManagerError as error:
+            self.busy = False
+            self.query_one("#path-input", Input).disabled = False
+            self.query_one("#path-source", Select).disabled = False
+            self.query_one("#path-input", Input).focus()
+            self.query_one("#path-error", Static).update(str(error))
+            return
+        count = self.count if source == self.current else config.default_panes
+        operation = partial(launch_agent if agent else open_shell, terminals=count)
+        self.dismiss(LaunchRequest(context, operation, config))
 
 
 class MessageScreen(ModalScreen[None]):
@@ -155,7 +227,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
-    ServerScreen { align: center middle; }
+    ServerScreen, PathScreen { align: center middle; }
+    #path-error { height: auto; color: #ff9a9a; }
+    #path-source { margin-bottom: 1; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
     .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
@@ -165,7 +239,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", priority=True),
-        Binding("space", "launch_agent", "Agent"),
+        Binding("ctrl+d", "launch_agent", "Agent", priority=True),
+        Binding("n", "open_path", "Open path"),
         Binding("r", "refresh", "Refresh"),
         Binding("s", "select_server", "Server", show=False),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
@@ -199,7 +274,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         yield Label("Panes", id="terminal-label")
                         yield Input(value=str(self.config.default_panes), id="terminals")
                     yield Static("", id="domain-nav")
-                    yield Static(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}", id="directory-title")
+                    yield Static(f"DIRECTORIES  ·  Enter shell  /  Ctrl+D {escape(self.config.agent)}", id="directory-title")
                     yield OptionList(id="contexts")
                 with Vertical(id="sidebar"):
                     yield SessionList()
@@ -213,15 +288,16 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             yield ServerFooter(id="server-footer")
 
     def on_mount(self) -> None:
-        self.sub_title = f"{self.server_name} · {self.config.user}@{self.config.host}"
+        self.sub_title = f"{self.server_name} · {self.config.root if self.config.type == 'local' else f'{self.config.user}@{self.config.host}'}"
         self._render_server_footer()
+        self._render_domain_nav()
         self._ui_ready = True
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Let the command palette handle its own editing and submit keys."""
-        if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen)) and action in {"open_shell", "previous_domain", "next_domain", "hide_help_panel"}:
+        if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain", "hide_help_panel"}:
             return False
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
@@ -250,6 +326,10 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def _render_domain_nav(self) -> None:
         """Show the current domain filter as a compact, keyboard-first navbar."""
+        nav = self.query_one("#domain-nav", Static)
+        nav.display = self.config.project_depth != 0
+        if not nav.display:
+            return
         items = []
         for domain in ("All", *self.config.allowed_domains):
             label = escape(domain)
@@ -257,7 +337,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                 items.append(f"[#0c1219 on #70d6c4] {label} [/]")
             else:
                 items.append(f"[#9eb1c4] {label} [/]")
-        self.query_one("#domain-nav", Static).update("[b]DOMAINS[/]  " + "  ".join(items) + "  [dim]← →[/]")
+        nav.update("[b]DOMAINS[/]  " + "  ".join(items) + "  [dim]← →[/]")
 
     def _render_contexts(self) -> None:
         """Rebuild the selectable list after discovery or a local filter change."""
@@ -269,7 +349,17 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             self.selected = None
             self._render_details()
             return
-        view.add_options(f"[#70d6c4]{escape(context.domain or 'root')}[/]  {escape(context.name)}" for context in filtered)
+        if self.config.project_depth == 0:
+            view.add_options(
+                "[#70d6c4].[/]  Open root directory" if context.identifier == "." else escape(context.name)
+                for context in filtered
+            )
+        else:
+            view.add_options(
+                "[#70d6c4].[/]  Open root directory" if context.identifier == "."
+                else f"[#70d6c4]{escape(context.domain)}[/]  {escape(context.name)}"
+                for context in filtered
+            )
         if self.selected and self.selected in filtered:
             view.highlighted = filtered.index(self.selected)
         else:
@@ -372,6 +462,15 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def action_select_server(self) -> None:
         self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
 
+    def action_open_path(self) -> None:
+        count = self._terminal_count()
+        if count is not None:
+            self.push_screen(PathScreen(self.servers, self.server_name, count), self._path_selected)
+
+    def _path_selected(self, request: LaunchRequest | None) -> None:
+        if request is not None:
+            self.exit(request)
+
     def _switch_server(self, name: str | None) -> None:
         if name is None or name == self.server_name:
             return
@@ -382,11 +481,11 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.selected = None
         self.inspection = None
         self._active_domain = "All"
-        self.sub_title = f"{name} · {self.config.user}@{self.config.host}"
+        self.sub_title = f"{name} · {self.config.root if self.config.type == 'local' else f'{self.config.user}@{self.config.host}'}"
         self._render_server_footer()
         self.query_one("#filter", Input).value = ""
         self.query_one("#terminals", Input).value = str(self.config.default_panes)
-        self.query_one("#directory-title", Static).update(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}")
+        self.query_one("#directory-title", Static).update(f"DIRECTORIES  ·  Enter shell  /  Ctrl+D {escape(self.config.agent)}")
         self._render_domain_nav()
         self._render_contexts()
         self.query_one(SessionList).set_loading()

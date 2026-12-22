@@ -65,7 +65,9 @@ def servers(ctx: typer.Context) -> None:
     configs = ctx.obj["configs"]
     typer.echo("NAME\tHOST\tUSER\tROOT\tDEFAULT")
     for name, config in configs.servers.items():
-        typer.echo(f"{name}\t{config.host}\t{config.user}\t{config.root}\t{'yes' if name == configs.default_server else 'no'}")
+        host = "(local)" if config.type == "local" else config.host
+        user = "-" if config.type == "local" else config.user
+        typer.echo(f"{name}\t{host}\t{user}\t{config.root}\t{'yes' if name == configs.default_server else 'no'}")
 
 
 @app.command("list")

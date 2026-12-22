@@ -21,6 +21,10 @@ def parse_identifier(identifier: str, allowed_domains: tuple[str, ...]) -> tuple
     if not isinstance(identifier, str) or identifier.startswith("/") or identifier.count("/") > 1:
         raise InvalidContextError("The context must be ., <domain>, or <domain>/<context>.")
     parts = identifier.split("/")
+    if not allowed_domains:
+        if len(parts) != 1 or not _valid_component(parts[0]):
+            raise InvalidContextError("The context must be . or a direct child of the root.")
+        return "", parts[0]
     domain = parts[0]
     name = parts[1] if len(parts) == 2 else domain
     if not _valid_component(domain) or not _valid_component(name):
@@ -48,6 +52,24 @@ class Context:
         return f"{self.domain}: {self.name}"
 
     @classmethod
+    def from_path(cls, path: str, root: str, allowed_domains: tuple[str, ...]) -> "Context":
+        """Represent an absolute manual path, reusing discovered identities where possible."""
+        if not isinstance(path, str) or not path.startswith("/") or any(ord(c) < 32 or ord(c) == 127 for c in path):
+            raise InvalidContextError("The path must be absolute and contain no control characters.")
+        p = PurePosixPath(path)
+        if ".." in p.parts or str(p) != path:
+            raise InvalidContextError("The path must be normalized.")
+        try:
+            relative = p.relative_to(PurePosixPath(root))
+            identifier = str(relative)
+            context = cls.from_identifier(identifier, root, allowed_domains)
+            if context.remote_path == path:
+                return context
+        except (ValueError, InvalidContextError):
+            pass
+        return cls("", p.name or "/", path, path)
+
+    @classmethod
     def from_identifier(cls, identifier: str, root: str, allowed_domains: tuple[str, ...]) -> "Context":
         """Create a safe context and guarantee it stays below the configured root."""
         domain, name = parse_identifier(identifier, allowed_domains)
@@ -57,4 +79,4 @@ class Context:
             remote.relative_to(root_path)
         except ValueError as error:  # defensive; components were already constrained
             raise InvalidContextError("The context path escapes the remote root.") from error
-        return cls(domain, name if domain else root_path.name or "/", identifier, str(remote))
+        return cls(domain, (root_path.name or "/") if identifier == "." else name, identifier, str(remote))

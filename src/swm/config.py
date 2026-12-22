@@ -34,6 +34,8 @@ class Config:
     default_panes: int = 2
     agent: str = "pi"
     pane_rows: int = 2
+    type: str = "ssh"
+    project_depth: int = 1
 
 
 def _string(data: dict[str, Any], key: str, section: str) -> str:
@@ -114,17 +116,25 @@ def load_configs(path: Path = DEFAULT_CONFIG_PATH) -> ServerConfigs:
 
 def _parse_config(raw: dict[str, Any]) -> Config:
     server = raw.get("server")
-    domains = raw.get("domains")
+    domains = raw.get("domains", {})
     discovery = raw.get("discovery", {})
     if not isinstance(server, dict) or not isinstance(domains, dict) or not isinstance(discovery, dict):
         raise ConfigurationError("Invalid configuration: server, domains, and discovery sections are required.")
-    host, user, root = _string(server, "host", "server"), _string(server, "user", "server"), _string(server, "root", "server")
+    source_type = server.get("type", "ssh")
+    if source_type not in ("ssh", "local"):
+        raise ConfigurationError("Invalid configuration: server.type must be 'ssh' or 'local'.")
+    host = _string(server, "host", "server") if source_type == "ssh" else ""
+    user = _string(server, "user", "server") if source_type == "ssh" else ""
+    root = _string(server, "root", "server")
     if not PurePosixPath(root).is_absolute():
         raise ConfigurationError("Invalid configuration: server.root must be an absolute path.")
+    project_depth = server.get("project_depth", 1)
+    if type(project_depth) is not int or project_depth not in (0, 1):
+        raise ConfigurationError("Invalid configuration: server.project_depth must be 0 or 1.")
     allowed = domains.get("allowed")
-    if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed):
+    if project_depth == 1 and (not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed)):
         raise ConfigurationError("Invalid configuration: domains.allowed cannot be empty.")
-    allowed_domains = tuple(item.strip() for item in allowed)
+    allowed_domains = tuple(item.strip() for item in allowed) if project_depth == 1 else ()
     if len(set(allowed_domains)) != len(allowed_domains) or any(not item or "/" in item or "\\" in item or item in {".", ".."} for item in allowed_domains):
         raise ConfigurationError("Invalid configuration: allowed domains are invalid.")
     excluded_raw = discovery.get("exclude", [])
@@ -133,8 +143,10 @@ def _parse_config(raw: dict[str, Any]) -> Config:
     try:
         for item in excluded_raw:
             domain, name = parse_identifier(item, allowed_domains)
-            if not domain or item == domain:
+            if project_depth == 1 and (not domain or item == domain):
                 raise InvalidContextError("Exclusions must use the form <domain>/<context>.")
+            if project_depth == 0 and item == ".":
+                raise InvalidContextError("Exclusions must name a direct child of the root.")
         excluded = frozenset(excluded_raw)
     except InvalidContextError as error:
         raise ConfigurationError(f"Invalid configuration: discovery.exclude: {error}") from error
@@ -150,4 +162,4 @@ def _parse_config(raw: dict[str, Any]) -> Config:
     agent = workspace.get("agent", "pi")
     if not valid_agent(agent):
         raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")
-    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent, pane_rows)
+    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent, pane_rows, source_type, project_depth)

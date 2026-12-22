@@ -64,6 +64,43 @@ def test_server_selector_is_centered(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_flat_source_list_and_switching(monkeypatch):
+    from textual.widgets import Input, OptionList
+
+    flat = Config("", "", "/home/me/Projects", (), frozenset(), type="local", project_depth=0)
+    grouped = Config("host", "user", "/srv", ("projects",), frozenset())
+    root = Context.from_identifier(".", flat.root, flat.allowed_domains)
+    project = Context.from_identifier("demo", flat.root, flat.allowed_domains)
+    grouped_root = Context.from_identifier(".", grouped.root, grouped.allowed_domains)
+    grouped_item = Context.from_identifier("projects/demo", grouped.root, grouped.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(flat, servers={"local": flat, "remote": grouped}, server_name="local")
+        async with app.run_test(size=(100, 30)) as pilot:
+            app._apply_refresh([root, project])
+            await pilot.pause()
+            nav = app.query_one("#domain-nav")
+            options = app.query_one("#contexts", OptionList)
+            assert not nav.display
+            assert "Open root directory" in str(options.get_option_at_index(0).prompt)
+            assert str(options.get_option_at_index(1).prompt) == "demo"
+            await pilot.press("down")
+            assert app.selected == project
+            app.query_one("#filter", Input).value = "demo"
+            await pilot.pause()
+            assert options.option_count == 1 and app.selected == project
+            app._switch_server("remote")
+            app._apply_refresh([grouped_root, grouped_item])
+            assert nav.display
+            assert "Open root directory" in str(options.get_option_at_index(0).prompt)
+            assert "projects" in str(options.get_option_at_index(1).prompt)
+            app._switch_server("local")
+            assert not nav.display
+
+    asyncio.run(scenario())
+
+
 def test_server_switch_rejects_stale_inspection(monkeypatch):
     import threading
     import swm.tui as tui
@@ -593,7 +630,7 @@ def test_terminal_input_controls_launch_and_rejects_invalid(monkeypatch):
             assert seen[-1][1].func is open_shell
             assert seen[-1][1].keywords == {"terminals": 4}
             app.query_one("#contexts").focus()
-            await pilot.press("space")
+            await pilot.press("ctrl+d")
             assert seen[-1][1].func is launch_agent
             assert seen[-1][1].keywords == {"terminals": 4}
             count.value = "12"

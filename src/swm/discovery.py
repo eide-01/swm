@@ -29,9 +29,11 @@ def parse_discovery_output(output: str, config: Config) -> list[Context]:
 
 def discover_contexts(config: Config) -> list[Context]:
     """Execute exactly one shallow remote scan; no results are cached."""
-    command = f"find {shlex.quote(config.root)} -maxdepth 2 -type d -printf './%P\\n'"
+    max_depth = config.project_depth + 1
+    command = f"find {shlex.quote(config.root)} -maxdepth {max_depth} -type d -printf './%P\\n'"
     try:
         result = run_ssh(config, command)
     except SSHError as error:
-        raise DiscoveryError(f"Remote discovery failed: {error}") from error
+        location = "Local" if config.type == "local" else "Remote"
+        raise DiscoveryError(f"{location} discovery failed: {error}") from error
     return parse_discovery_output(result.stdout, config)

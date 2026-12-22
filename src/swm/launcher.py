@@ -19,11 +19,13 @@ def require_context(identifier: str, contexts: list[Context]) -> Context:
 
 def _launch(config: Config, context: Context, terminals: int, layout: Layout, *, agent: str | None) -> int:
     if not directory_accessible(config, context.remote_path):
-        raise SSHError(f"Remote directory is not accessible: {context.identifier}")
+        location = "Local" if config.type == "local" else "Remote"
+        raise SSHError(f"{location} directory is not accessible: {context.identifier}")
     command = build_tmux_command(context, terminals=terminals, layout=layout, agent=agent, pane_rows=config.pane_rows)
     status = run_ssh_interactive(config, command)
     if status != 0:
-        raise SSHError(f"Remote tmux connection ended with status {status}. Run the same command to reconnect.")
+        location = "Local" if config.type == "local" else "Remote"
+        raise SSHError(f"{location} tmux connection ended with status {status}. Run the same command to reconnect.")
     return status
 
 
