@@ -56,7 +56,7 @@ class ServerScreen(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
-            yield Label("Select server", classes="dialog-title")
+            yield Label("Select remote server", classes="dialog-title")
             yield OptionList(*(escape(name) for name in self.servers), id="server-options")
 
     def on_mount(self) -> None:
@@ -94,6 +94,13 @@ class KeysHelpPanel(HelpPanel):
         yield from super().compose()
 
 
+class ServerFooter(Static):
+    """Current server and mouse-accessible shortcut to the selector."""
+
+    def on_click(self) -> None:
+        self.app.action_select_server()
+
+
 class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     """Master-detail TUI backed exclusively by the reusable application core."""
 
@@ -101,10 +108,13 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     CSS = """
     Screen { background: #0c1219; color: #e9eef5; }
     Header { background: #111d29; color: #f4f8fc; text-style: bold; }
-    /* FooterKey renders a leading space; account for it in the left inset. */
-    Footer { background: #111d29; color: #aab9ca; height: 3; padding: 1 3 1 2; }
-    Footer.short { height: 1; padding: 0 3 0 2; }
-    Footer.compact { height: 1; padding: 0 1 0 0; }
+    /* Terminal cells cannot represent half-row padding; keep both sides symmetric. */
+    #footer-bar { dock: bottom; height: 1; padding: 0 3 0 2; background: #111d29; }
+    #footer-bar.short { height: 1; padding: 0 3 0 2; }
+    #footer-bar.compact { height: 1; padding: 0 1 0 0; }
+    Footer { dock: none; width: 1fr; height: 1; background: #111d29; color: #aab9ca; }
+    #server-footer { width: auto; max-width: 50%; height: 1; color: #d6dee8; text-overflow: ellipsis; text-wrap: nowrap; }
+    #server-footer:hover { color: #ffffff; }
     Footer > .footer--key { color: #70d6c4; }
     Footer > .footer--description { color: #d6dee8; }
     #main { height: 1fr; padding: 1 2 0 2; }
@@ -145,6 +155,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-close-hint { height: 1; color: #d6dee8; text-style: bold; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
+    ServerScreen { align: center middle; }
     .dialog { width: 62; max-width: 100%; height: auto; max-height: 100%; padding: 1 2; border: tall #70d6c4; background: #111d29; }
     .dialog-title { color: #f4f8fc; text-style: bold; margin-bottom: 1; }
     .dialog Button { margin-top: 2; margin-right: 1; }
@@ -156,7 +167,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         Binding("enter", "open_shell", "Open shell", priority=True),
         Binding("space", "launch_agent", "Agent"),
         Binding("r", "refresh", "Refresh"),
-        Binding("s", "select_server", "Server"),
+        Binding("s", "select_server", "Server", show=False),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
         Binding("i", "inspect", "Info"),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
@@ -197,10 +208,13 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
                         with VerticalScroll(id="details-scroll"):
                             yield Static("", id="details-text")
             yield Static("", id="status", markup=False)
-        yield Footer()
+        with Horizontal(id="footer-bar"):
+            yield Footer(show_command_palette=False)
+            yield ServerFooter(id="server-footer")
 
     def on_mount(self) -> None:
         self.sub_title = f"{self.server_name} · {self.config.user}@{self.config.host}"
+        self._render_server_footer()
         self._ui_ready = True
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
@@ -222,9 +236,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if self._ui_ready:
             self.query_one("#lists").set_class(event.size.width < 100, "narrow")
             self.query_one("#main").set_class(event.size.width < 100, "compact")
-            footer = self.query_one(Footer)
-            footer.set_class(event.size.width < 100, "compact")
-            footer.set_class(event.size.height < 26, "short")
+            footer_bar = self.query_one("#footer-bar")
+            footer_bar.set_class(event.size.width < 100, "compact")
+            footer_bar.set_class(event.size.height < 26, "short")
 
     def _filtered_contexts(self) -> list[Context]:
         search = self.query_one("#filter", Input).value.casefold().strip()
@@ -352,6 +366,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.query_one(SessionList).set_loading()
         self._refresh(self._refresh_generation, self.config)
 
+    def _render_server_footer(self) -> None:
+        self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Server: {escape(self.server_name)}")
+
     def action_select_server(self) -> None:
         self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
 
@@ -366,6 +383,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self.inspection = None
         self._active_domain = "All"
         self.sub_title = f"{name} · {self.config.user}@{self.config.host}"
+        self._render_server_footer()
         self.query_one("#filter", Input).value = ""
         self.query_one("#terminals", Input).value = str(self.config.default_panes)
         self.query_one("#directory-title", Static).update(f"DIRECTORIES  ·  Enter shell  /  Space {escape(self.config.agent)}")

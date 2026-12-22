@@ -102,7 +102,7 @@ def test_real_tmux_reuses_session_and_preserves_terminals(tmp_path, layout):
         launch(2)
         if layout == Layout.PANES:
             coords = [tuple(map(int, line.split())) for line in mux("list-panes", "-t", f"={session}:", "-F", "#{pane_left} #{pane_top}").splitlines()]
-            assert len({x for x, _ in coords}) == 1 and len({y for _, y in coords}) == 2
+            assert len({x for x, _ in coords}) == 2 and len({y for _, y in coords}) == 1
         command = build_tmux_command(context, terminals=3, layout=layout, attach=False)
         workers = [subprocess.Popen(["sh", "-c", command], env=env) for _ in range(8)]
         assert all(worker.wait(timeout=20) == 0 for worker in workers)
@@ -231,7 +231,7 @@ state_file.write_text(json.dumps(state))
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
-@pytest.mark.parametrize("count,rows,expected", [(3, 2, [2, 1]), (5, 2, [2, 2, 1]), (6, 2, [2, 2, 2]), (7, 2, [2, 2, 2, 1]), (5, 3, [3, 2]), (5, 1, [1, 1, 1, 1, 1])])
+@pytest.mark.parametrize("count,rows,expected", [(2, 1, [1, 1]), (2, 2, [1, 1]), (2, 4, [1, 1]), (3, 2, [2, 1]), (5, 2, [2, 2, 1]), (6, 2, [2, 2, 2]), (7, 2, [2, 2, 2, 1]), (5, 3, [3, 2]), (5, 1, [1, 1, 1, 1, 1])])
 def test_real_tmux_column_grid(tmp_path, count, rows, expected):
     from collections import defaultdict
     env = {**os.environ, "TMUX_TMPDIR": str(tmp_path), "HOME": str(tmp_path), "SHELL": "/bin/sh"}

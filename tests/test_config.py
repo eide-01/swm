@@ -129,6 +129,28 @@ agent = "codex"
         configs.select("missing")
 
 
+def test_compact_servers_require_explicit_selection_without_default(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('''[servers.one]
+host="one"
+user="u"
+root="/srv"
+domains=["projects"]
+exclude=["projects/archive"]
+[servers.two]
+host="two"
+user="u"
+root="/srv"
+domains=["lab"]
+''')
+    configs = load_configs(file)
+    assert configs.default_server is None
+    assert configs.select("one").excluded == frozenset({"projects/archive"})
+    assert configs.select("two").allowed_domains == ("lab",)
+    with pytest.raises(ConfigurationError, match="specify --server"):
+        configs.select()
+
+
 def test_legacy_config_exposes_default_named_server(tmp_path: Path) -> None:
     file = tmp_path / "config.toml"
     file.write_text('[server]\nhost="h"\nuser="u"\nroot="/srv"\n[domains]\nallowed=["lab"]\n')

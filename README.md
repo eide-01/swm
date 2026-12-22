@@ -1,6 +1,6 @@
 # SWM — SSH Workspace Manager
 
-SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. It discovers configured workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
+SWM is a keyboard-first terminal interface and CLI for working in remote directories over SSH. Configure multiple servers and work with one active server at a time. SWM discovers workspaces, opens persistent tmux sessions, and launches a configurable coding agent such as `pi`, `opencode`, `codex`, or `claude` on the remote host.
 
 Each workspace can have a shell session and a separate session for each agent. Disconnecting SSH does not end those sessions: reconnect later and continue where you left off.
 
@@ -99,6 +99,34 @@ agent = "pi"
 | `workspace.pane_rows` | Maximum number of panes per column in pane layout; any positive integer. Defaults to `2`. |
 | `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
 
+For multiple servers, use named profiles instead of `[server]`:
+
+```toml
+default_server = "production"
+
+[servers.production]
+host = "prod-alias"
+user = "deploy"
+root = "/srv"
+domains = ["projects", "infra"]
+exclude = ["projects/archive"]
+
+[servers.lab]
+host = "lab-alias"
+user = "miche"
+root = "/home/miche/work"
+domains = ["projects", "experiments"]
+
+[workspace]
+default_panes = 2
+agent = "pi"
+
+[servers.lab.workspace]
+agent = "claude"
+```
+
+Server names are SWM identifiers, independent of SSH aliases. Global `[domains]`, `[discovery]` and `[workspace]` settings can be shared; per-server `[servers.NAME.domains]`, `[servers.NAME.discovery]` and `[servers.NAME.workspace]` tables override their individual keys. The compact `domains` and `exclude` lists shown above are alternatives for the domain and exclusion settings. Each server needs an effective non-empty `allowed` domain list. With multiple servers, set `default_server` or select one explicitly with `--server`; a single server is selected automatically. The original `[server]` configuration remains supported as the server named `default`, but cannot be mixed with `[servers]`.
+
 An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
 
 Existing configuration files without a `[workspace]` section use the defaults above. SWM does not automatically search for or migrate configuration or sessions from earlier versions. To use a different file for one invocation, pass its exact path before the command:
@@ -128,6 +156,7 @@ The left column groups search, pane count, domain filters, and directories. Mana
 | Session list | `Enter` | Attach to the selected existing session. |
 | Lists | Left / Right | Cycle through all domains and the configured domains. |
 | Lists | `r` / `q` | Refresh / quit. |
+| Lists | `s` | Select the active server. |
 
 Search filters directory identifiers. While an input field is focused, its ordinary text-editing keys remain available. The information panel can be focused and scrolled with the arrow keys when its contents do not fit. Its **Active sessions** count includes both attached and detached managed sessions for the selected directory; if the session list is unavailable, the count is shown as unavailable rather than zero. Directory discovery and session listing refresh independently, so an error in one does not prevent the other from updating.
 
@@ -136,7 +165,10 @@ Opening a workspace closes the TUI before SSH takes over the terminal. The TUI d
 ## CLI reference
 
 ```bash
-swm list                               # discover directories
+swm servers                            # list configured servers without connecting
+swm --server lab list                  # use a specific server
+swm --server production open projects/example
+swm list                               # discover directories on the active server
 swm list --json                        # machine-readable directory list
 swm refresh                            # run discovery again
 swm open                               # choose a directory interactively
@@ -162,9 +194,9 @@ Discovery scans the configured root to a maximum depth of two and does not use a
 
 ## Persistent sessions
 
-SWM uses a dedicated remote tmux socket named `swm`. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
+SWM uses a dedicated remote tmux socket named `swm`. Server profiles that connect to the same remote user and host share that socket: different SWM profile names alone do not isolate sessions. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
 
-Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.pane_rows` panes per column. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `pane_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.pane_rows` panes per column. As an exception, exactly two panes are arranged side by side, regardless of `pane_rows`. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `pane_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
 
 `swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
 

@@ -111,6 +111,8 @@ if [ "$count" -gt 1 ]; then
                     { sub(/^%/, "", $0); ids[NR]=$0 }
                     END {
                         split(size, dim, " "); w=dim[1]; h=dim[2]; n=NR
+                        # Two panes are side by side, regardless of pane_rows.
+                        if (n == 2) rows=1
                         cols=int((n-1)/rows)+1; usable=w-cols+1
                         if (usable < cols) exit 1
                         x=0; used=0; body=""

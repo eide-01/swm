@@ -48,10 +48,12 @@ class ServerConfigs:
     """Validated named servers and the name selected by default."""
 
     servers: dict[str, Config]
-    default_server: str
+    default_server: str | None
 
     def select(self, name: str | None = None) -> Config:
         selected = self.default_server if name is None else name
+        if selected is None:
+            raise ConfigurationError("No default server configured; specify --server or set default_server.")
         try:
             return self.servers[selected]
         except KeyError as error:
@@ -93,12 +95,19 @@ def load_configs(path: Path = DEFAULT_CONFIG_PATH) -> ServerConfigs:
             for section in ("domains", "discovery", "workspace"):
                 base = raw.get(section, {})
                 override = server.get(section, {})
+                # Compact per-server syntax: domains = [...] and exclude = [...].
+                if section == "domains" and isinstance(override, list):
+                    override = {"allowed": override}
+                if section == "discovery" and "exclude" in server:
+                    if not isinstance(override, dict):
+                        raise ConfigurationError("Invalid configuration: discovery must be a table.")
+                    override = {**override, "exclude": server["exclude"]}
                 if not isinstance(base, dict) or not isinstance(override, dict):
                     raise ConfigurationError(f"Invalid configuration: {section} must be a table.")
                 effective[section] = {**base, **override}
             servers[name] = _parse_config(effective)
-    default = raw.get("default_server", next(iter(servers)))
-    if not isinstance(default, str) or default not in servers:
+    default = raw.get("default_server", next(iter(servers)) if len(servers) == 1 else None)
+    if default is not None and (not isinstance(default, str) or default not in servers):
         raise ConfigurationError("Invalid configuration: default_server must name a configured server.")
     return ServerConfigs(servers, default)
 

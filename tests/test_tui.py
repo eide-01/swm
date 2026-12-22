@@ -45,6 +45,25 @@ def test_server_switch_clears_state_and_binds_requests(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_server_selector_is_centered(monkeypatch):
+    config = Config("one", "user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config, servers={"one": config}, server_name="one")
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.press("s")
+            for size in ((100, 30), (70, 20), (40, 15)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                dialog = app.screen.query_one(".dialog").region
+                screen = app.screen.region
+                assert abs((dialog.x * 2 + dialog.width) - screen.width) <= 1
+                assert abs((dialog.y * 2 + dialog.height) - screen.height) <= 1
+
+    asyncio.run(scenario())
+
+
 def test_server_switch_rejects_stale_inspection(monkeypatch):
     import threading
     import swm.tui as tui
@@ -194,7 +213,7 @@ def test_status_and_footer_alignment(monkeypatch) -> None:
             app._apply_refresh([item])
             for size in ((120, 35), (80, 24), (120, 24), (180, 50)):
                 await pilot.resize_terminal(*size)
-                await pilot.pause()
+                await pilot.pause(0.1)
                 title = app.query_one("#directory-title")
                 status = app.query_one("#status")
                 footer = app.query_one(Footer)
@@ -203,14 +222,42 @@ def test_status_and_footer_alignment(monkeypatch) -> None:
                 rendered = first_key.render().plain
                 leading_spaces = len(rendered) - len(rendered.lstrip(" "))
                 assert first_key.region.x + leading_spaces == title.content_region.x
-                assert footer.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
-                if size[0] >= 100 and size[1] >= 26:
-                    assert footer.region.height == 3
-                    assert first_key.region.y == footer.region.y + 1
-                    assert footer.region.bottom - first_key.region.bottom == 1
-                else:
-                    assert footer.region.height == 1
+                bar = app.query_one("#footer-bar")
+                assert bar.region.y - status.region.bottom == (0 if size[0] < 100 else 1)
+                assert bar.region.height == 1
+                assert first_key.region.y == bar.region.y
+                assert first_key.region.bottom == bar.region.bottom
                 assert app.query_one("#contexts").region.height >= 3
+
+    asyncio.run(scenario())
+
+
+def test_footer_server_label_switch_and_commands(monkeypatch) -> None:
+    from textual.widgets import Footer
+
+    first = Config("one", "user", "/srv", ("projects",), frozenset())
+    second = Config("two", "user", "/srv", ("projects",), frozenset())
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(first, servers={"CX33": first, "dummy": second}, server_name="CX33")
+        async with app.run_test(size=(120, 35)) as pilot:
+            await pilot.pause()
+            footer = app.query_one(Footer)
+            label = app.query_one("#server-footer")
+            assert "s Server: CX33" in str(label.render())
+            assert label.region.right == app.query_one("#footer-bar").content_region.right
+            assert sum("Commands" in str(child.render()) for child in footer.children) == 1
+            await pilot.press("s", "down", "enter")
+            await pilot.pause()
+            assert "s Server: dummy" in str(label.render())
+            await pilot.resize_terminal(80, 24)
+            await pilot.pause()
+            assert label.region.right <= 80
+            assert "dummy" in str(label.render())
+            await pilot.click("#server-footer")
+            await pilot.pause()
+            assert app.screen.__class__.__name__ == "ServerScreen"
 
     asyncio.run(scenario())
 

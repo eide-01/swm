@@ -53,7 +53,7 @@ def callback(
         ctx.obj = {"config": None, "debug": debug}
         return
     configs = load_configs(config)
-    selected = configs.select(server)
+    selected = None if ctx.invoked_subcommand == "servers" and server is None else configs.select(server)
     ctx.obj = {"config": selected, "configs": configs, "server_name": server or configs.default_server, "debug": debug}
     if ctx.invoked_subcommand is None:
         tui(ctx)
