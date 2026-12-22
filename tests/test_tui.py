@@ -106,6 +106,30 @@ def test_flat_source_list_and_switching(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_grouped_domain_row_displays_dot_without_changing_child_names(monkeypatch):
+    from textual.widgets import OptionList
+
+    config = Config("host", "user", "/srv", ("infra",), frozenset())
+    contexts = [Context.from_identifier(identifier, config.root, config.allowed_domains)
+                for identifier in (".", "infra", "infra/infra", "infra/demo")]
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario():
+        app = WorkspaceApp(config)
+        async with app.run_test() as pilot:
+            app._apply_refresh(contexts)
+            await pilot.pause()
+            options = app.query_one("#contexts", OptionList)
+            assert "Open root directory" in str(options.get_option_at_index(0).prompt)
+            assert str(options.get_option_at_index(1).prompt) == "[#70d6c4]infra[/]  ."
+            assert str(options.get_option_at_index(2).prompt) == "[#70d6c4]infra[/]  infra"
+            assert str(options.get_option_at_index(3).prompt) == "[#70d6c4]infra[/]  demo"
+            await pilot.press("down")
+            assert app.selected == contexts[1]
+
+    asyncio.run(scenario())
+
+
 def test_directory_heading_and_list_padding_with_long_path(monkeypatch):
     config = Config('', '', '/a/' + 'very-long-path-' * 8, (), frozenset(), type='local', project_depth=0)
     monkeypatch.setattr(WorkspaceApp, 'action_refresh', lambda _: None)

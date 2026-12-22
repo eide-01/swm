@@ -589,7 +589,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         else:
             view.add_options(
                 "[#70d6c4].[/]  Open root directory" if context.identifier == "."
-                else f"[#70d6c4]{escape(context.domain)}[/]  {escape(context.name)}"
+                else f"[#70d6c4]{escape(context.domain)}[/]  {'.' if context.identifier == context.domain else escape(context.name)}"
                 for context in filtered
             )
         if self.selected and self.selected in filtered:
