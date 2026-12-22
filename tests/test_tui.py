@@ -256,7 +256,7 @@ def test_domain_alignment_and_info_spacing(monkeypatch) -> None:
                     assert info_heading.styles.background == session_heading.styles.background
                     assert info_heading.styles.color == session_heading.styles.color
                     assert info_heading.content_region.x == session_heading.content_region.x
-                    assert app.query_one("#details-text").region.bottom <= details.content_region.bottom
+                    assert app.query_one("#details-scroll").region.bottom <= details.content_region.bottom
                 else:
                     assert sessions.region.y > app.query_one("#contexts").region.bottom
                     assert app.query_one("#details-kicker").region.width == details.content_region.width
@@ -560,15 +560,15 @@ def test_directory_info_counts_sessions_and_tracks_availability(monkeypatch) -> 
             assert "Relative:" not in text and "Remote:" not in text
             assert "Active sessions: 2" in text
             assert "Accessible: yes" in text and "Compose: no" in text and "Git: yes" in text
-            bold_text = [text[span.start:span.end] for span in rendered.spans if str(span.style) in {"b", "bold"}]
-            assert bold_text == ["demo", "2", "yes", "no", "yes"]
+            bold_text = [text[span.start:span.end] for span in rendered.spans if getattr(span.style, "bold", False)]
+            assert bold_text == ["demo", "default (remote)", "\n\nSESSIONS\n", "2", "\n\nINSPECTION\n", "yes", "no", "yes"]
             assert "3 sessions" in str(app.query_one("#session-status").render())
             app.query_one("#contexts").highlighted = 1
             await pilot.pause()
             rendered = app.query_one("#details-text").render()
             text = str(rendered)
             assert "Active sessions: 1" in text and "Accessible: unknown" in text
-            assert all(text[span.start:span.end] != "unknown" for span in rendered.spans)
+            assert all(not getattr(span.style, "bold", False) for span in rendered.spans if text[span.start:span.end] == "unknown")
             view.set_error("offline")
             await pilot.pause()
             assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())
@@ -577,7 +577,7 @@ def test_directory_info_counts_sessions_and_tracks_availability(monkeypatch) -> 
             rendered = app.query_one("#details-text").render()
             text = str(rendered)
             assert "Active sessions: 0" in text
-            assert any(text[span.start:span.end] == "0" and str(span.style) in {"b", "bold"} for span in rendered.spans)
+            assert any(text[span.start:span.end] == "0" and getattr(span.style, "bold", False) for span in rendered.spans)
             view.set_loading()
             await pilot.pause()
             assert "Active sessions: unavailable" in str(app.query_one("#details-text").render())

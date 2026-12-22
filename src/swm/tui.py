@@ -97,6 +97,29 @@ def format_system_overview(source: str, status: SystemStatus, updated: str, chec
     return output
 
 
+def format_directory_info(item: Context, source: str, source_type: str, count: int | None, inspection: ContextInspection | None) -> Text:
+    """Render workspace metadata as literal text with the system-status hierarchy."""
+    output = Text()
+    output.append(item.name, style="bold #e9eef5")
+    output.append(f"\n{item.remote_path}\n", style="#b7c8d8")
+    output.append("Source: ", style="#a9bfce")
+    output.append(f"{source} ({'local' if source_type == 'local' else 'remote'})", style="bold #e9eef5")
+    output.append("\n\nSESSIONS\n", style="bold #70d6c4")
+    output.append("Active sessions: ", style="#a9bfce")
+    output.append(str(count) if count is not None else "unavailable", style="bold #e9eef5" if count is not None else "#a9bfce")
+    output.append("\n\nINSPECTION\n", style="bold #70d6c4")
+    for index, (label, value) in enumerate((
+        ("Accessible", inspection.accessible if inspection else None),
+        ("Compose", inspection.compose_present if inspection else None),
+        ("Git", inspection.git_present if inspection else None),
+    )):
+        if index:
+            output.append("\n")
+        output.append(f"{label}: ", style="#a9bfce")
+        output.append("unknown" if value is None else "yes" if value else "no", style="#a9bfce" if value is None else "bold #e9eef5")
+    return output
+
+
 class ServerScreen(ModalScreen[str | None]):
     """Choose a configured server without opening a connection."""
 
@@ -586,12 +609,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
             return
         item = self.selected
         count = self.query_one(SessionList).count_for(item.identifier)
-        session_count = f"[b]{count}[/b]" if count is not None else "unavailable"
         inspection = self.inspection if self.inspection and self.inspection.context == item else None
-        def state(value: bool | None) -> str:
-            return "unknown" if value is None else "[b]yes[/b]" if value else "[b]no[/b]"
-        lines = [f"[b]{escape(item.name)}[/b]", escape(item.remote_path), f"Source: {escape(self.server_name)} ({'local' if self.config.type == 'local' else 'remote'})", "", f"Active sessions: {session_count}", "", f"Accessible: {state(inspection.accessible if inspection else None)}", f"Compose: {state(inspection.compose_present if inspection else None)}", f"Git: {state(inspection.git_present if inspection else None)}"]
-        panel.update("\n".join(lines))
+        panel.update(format_directory_info(item, self.server_name, self.config.type, count, inspection))
 
     def on_session_list_changed(self, _: SessionList.Changed) -> None:
         if self._ui_ready:
