@@ -30,10 +30,11 @@ SSH connections use encrypted keepalive probes every 30 seconds, with a limit of
 
 ### Ubuntu package
 
-GitHub Actions runs tests on pull requests and builds an Ubuntu 26.04 amd64 `.deb` on pushes to `main` and manual workflow runs. Download the `swm-deb` artifact from a successful package build, then install it:
+Download the `.deb` and `SHA256SUMS` from a GitHub Release. Packages are built for Ubuntu 26.04 amd64 and require Python 3.14; they are not generic packages for every Debian or Ubuntu release. From the directory containing both downloaded files, verify and install the package (replace the version with the one downloaded):
 
 ```bash
-sudo apt install ./swm_0.1.0_amd64.deb
+sha256sum --check SHA256SUMS
+sudo apt install ./swm_0.2.0_amd64.deb
 swm --help
 ```
 
@@ -270,7 +271,18 @@ python -m pytest -ra
 
 Unit tests mock SSH. When tmux is available, integration tests use an isolated temporary socket to exercise session creation, reuse, layouts, concurrency, and attach/detach. Agent tests use temporary executables rather than real coding agents. The isolated SSH integration test starts its own loopback server and temporary credentials when its prerequisites are available; otherwise it is skipped. It does not connect to a user's server.
 
-A workflow-equivalent `.deb` build and installation were smoke-tested in a disposable Ubuntu 26.04/Python 3.14 container; this was not a test of the GitHub Actions artifact itself.
+### CI and releases
+
+Use a short-lived branch and a pull request into `main`. GitHub Actions runs the CI tests on pull requests to `main` and again on pushes to `main`. A normal merge does not publish a release.
+
+To release a new stable version:
+
+1. Update `project.version` in `pyproject.toml` on a branch, open a pull request, and merge it after CI passes. Do not reuse a published version.
+2. On the exact release commit in `main`, create and push a matching tag: `git tag vX.Y.Z` followed by `git push origin vX.Y.Z`. Use the real three-part version, for example `v0.2.0`.
+3. Check the Release workflow and the resulting GitHub Release. It validates the tag against `pyproject.toml`, checks that the commit is in `main`, runs tests, builds and smoke-tests the `.deb`, and publishes it with `SHA256SUMS` and generated release notes.
+4. Review the release notes and add compatibility or upgrade details as needed.
+
+A failed validation, test, build, or smoke test prevents publication. Published release tags should not be moved or reused; publish a new version to fix a released package. If a workflow fails before publication, investigate before retrying it. GitHub may retain workflow artifacts for seven days; the release attachments are the distribution files.
 
 ## Scope
 

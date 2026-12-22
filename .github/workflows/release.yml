@@ -1,0 +1,99 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build Ubuntu package
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/check_release.py "$RELEASE_TAG"
+          git merge-base --is-ancestor HEAD origin/main
+      - name: Install system packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes dpkg-dev python3-venv tmux
+      - name: Run tests
+        run: |
+          python3 -m venv /tmp/swm-test-venv
+          /tmp/swm-test-venv/bin/python -m pip install --upgrade pip
+          /tmp/swm-test-venv/bin/python -m pip install '.[dev]'
+          /tmp/swm-test-venv/bin/python -m pytest
+      - name: Build and verify deb
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 .github/scripts/check_release.py "$RELEASE_TAG")"
+          ARCH="$(dpkg --print-architecture)"
+          test "$ARCH" = amd64
+          PACKAGE="swm_${VERSION}_${ARCH}.deb"
+          INSTALL_ROOT=/opt/swm
+          STAGING="${RUNNER_TEMP}/swm-deb-root"
+          OUTPUT="${RUNNER_TEMP}/release"
+
+          sudo /usr/bin/python3 -m venv "${INSTALL_ROOT}/venv"
+          sudo "${INSTALL_ROOT}/venv/bin/python" -m pip install --upgrade pip
+          sudo "${INSTALL_ROOT}/venv/bin/python" -m pip install .
+          mkdir -p "${STAGING}${INSTALL_ROOT}" "${STAGING}/usr/bin" "${STAGING}/DEBIAN" "$OUTPUT"
+          sudo cp -a "${INSTALL_ROOT}/venv" "${STAGING}${INSTALL_ROOT}/"
+          printf '#!/bin/sh\nexec /opt/swm/venv/bin/swm "$@"\n' > "${STAGING}/usr/bin/swm"
+          chmod 0755 "${STAGING}/usr/bin/swm"
+          cat > "${STAGING}/DEBIAN/control" <<CONTROL
+          Package: swm
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: ${ARCH}
+          Depends: python3 (>= 3.14), python3 (<< 3.15), openssh-client
+          Maintainer: SWM maintainers
+          Description: SSH workspace selector with isolated Python dependencies
+           Lists remote workspace directories and opens an SSH shell or OpenCode.
+          CONTROL
+          dpkg-deb --root-owner-group --build "$STAGING" "${OUTPUT}/${PACKAGE}"
+          sudo dpkg -i "${OUTPUT}/${PACKAGE}"
+          /usr/bin/swm --help
+          cd "$OUTPUT"
+          sha256sum "$PACKAGE" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Publish release and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check SHA256SUMS
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" ./*.deb SHA256SUMS
