@@ -33,6 +33,7 @@ class Config:
     excluded: frozenset[str]
     default_panes: int = 2
     agent: str = "pi"
+    pane_rows: int = 2
 
 
 def _string(data: dict[str, Any], key: str, section: str) -> str:
@@ -80,9 +81,12 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH) -> Config:
     if not isinstance(workspace, dict):
         raise ConfigurationError("Invalid configuration: workspace must be a table.")
     default_panes = workspace.get("default_panes", 2)
-    if type(default_panes) is not int or not 1 <= default_panes <= 4:
-        raise ConfigurationError("Invalid configuration: workspace.default_panes must be an integer from 1 to 4.")
+    if type(default_panes) is not int or default_panes < 1:
+        raise ConfigurationError("Invalid configuration: workspace.default_panes must be a positive integer.")
+    pane_rows = workspace.get("pane_rows", 2)
+    if type(pane_rows) is not int or pane_rows < 1:
+        raise ConfigurationError("Invalid configuration: workspace.pane_rows must be a positive integer.")
     agent = workspace.get("agent", "pi")
     if not valid_agent(agent):
         raise ConfigurationError("Invalid configuration: workspace.agent must be a single executable name (letters, digits, _ or -, up to 32 characters); shell is reserved.")
-    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent)
+    return Config(host, user, root.rstrip("/") or "/", allowed_domains, excluded, default_panes, agent, pane_rows)

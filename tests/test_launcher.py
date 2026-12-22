@@ -37,7 +37,7 @@ def test_launches_tmux_interactively(monkeypatch, operation, mode) -> None:
     assert operation(config(), context(), terminals=3, layout=Layout.WINDOWS) == 0
     args = shlex.split(seen[0])
     assert args[:2] == ["sh", "-c"]
-    assert args[4:] == [session_name(context(), opencode=mode == "opencode"), "/srv/d11/projects/demo", "3", "windows", mode, "yes", "projects/demo"]
+    assert args[4:] == [session_name(context(), opencode=mode == "opencode"), "/srv/d11/projects/demo", "3", "windows", mode, "yes", "projects/demo", "2"]
 
 
 def test_failed_connection_is_reported(monkeypatch) -> None:
@@ -45,3 +45,12 @@ def test_failed_connection_is_reported(monkeypatch) -> None:
     monkeypatch.setattr("swm.launcher.run_ssh_interactive", lambda *_: 255)
     with pytest.raises(SSHError, match="reconnect"):
         open_shell(config(), context())
+
+
+def test_launch_passes_configured_pane_rows(monkeypatch) -> None:
+    from dataclasses import replace
+    seen = []
+    monkeypatch.setattr("swm.launcher.directory_accessible", lambda *_: True)
+    monkeypatch.setattr("swm.launcher.run_ssh_interactive", lambda _, command: seen.append(command) or 0)
+    open_shell(replace(config(), pane_rows=3), context(), terminals=8)
+    assert shlex.split(seen[0])[-1] == "3"

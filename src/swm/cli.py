@@ -93,7 +93,7 @@ def _select_context(config: Config) -> Context | None:
 def open_context(
     ctx: typer.Context,
     identifier: str | None = typer.Argument(None, help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of remote terminals."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of remote terminals."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Open or resume a persistent remote shell workspace."""
@@ -118,7 +118,7 @@ def open_context(
 def agent(
     ctx: typer.Context,
     identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of terminals; additional terminals are shells."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Start or resume the configured agent in remote tmux."""
@@ -132,7 +132,7 @@ def agent(
 def opencode(
     ctx: typer.Context,
     identifier: str = typer.Argument(..., help="., <domain>, or <domain>/<directory>"),
-    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, max=4, help="Minimum number of terminals; additional terminals are shells."),
+    terminals: int | None = typer.Option(None, "--terminals", "-n", min=1, help="Minimum number of terminals; additional terminals are shells."),
     layout: Layout = typer.Option(Layout.PANES, "--layout", help="Split panes or separate tmux windows."),
 ) -> None:
     """Start or resume OpenCode in persistent remote tmux."""

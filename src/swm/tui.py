@@ -348,8 +348,8 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
 
     def _terminal_count(self) -> int | None:
         value = self.query_one("#terminals", Input).value.strip()
-        if value not in {"1", "2", "3", "4"}:
-            self.query_one("#status", Static).update("Terminals must be a number from 1 to 4.")
+        if not value.isascii() or not value.isdecimal() or int(value) < 1:
+            self.query_one("#status", Static).update("Terminals must be a positive integer.")
             self.query_one("#terminals", Input).focus()
             return None
         return int(value)

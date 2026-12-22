@@ -22,7 +22,7 @@ La TUI viene usata in un terminale a schermo intero, con interazione prevalentem
 
 - Directory e sessioni sono recuperate indipendentemente; le sessioni shell e OpenCode sono distinte e possono essere collegate o scollegate.
 - La selezione di una sessione esistente consente di riprenderla anche se la relativa directory non compare più nella discovery.
-- L'apertura di un workspace supporta da uno a quattro terminali; la TUI deve offrire un campo numerico con valore iniziale 2. Due pannelli sono affiancati come colonne verticali; quattro formano una griglia 2×2.
+- L'apertura di un workspace supporta un numero positivo di terminali senza limite fissato da SWM; la TUI offre un campo numerico con valore iniziale 2. Il numero massimo di righe per colonna è configurabile; le colonne hanno larghezza uniforme e occupano tutta l'altezza.
 - L'interfaccia deve lasciare la gestione delle sessioni e la logica di collegamento ai componenti applicativi condivisi con la CLI.
 
 ## Brand Commitments

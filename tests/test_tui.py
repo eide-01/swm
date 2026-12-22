@@ -479,14 +479,18 @@ def test_terminal_input_controls_launch_and_rejects_invalid(monkeypatch):
             await pilot.press("space")
             assert seen[-1][1].func is launch_agent
             assert seen[-1][1].keywords == {"terminals": 4}
-            count.value = "5"
+            count.value = "12"
+            count.focus()
+            await pilot.press("enter")
+            assert seen[-1][1].keywords == {"terminals": 12}
+            count.value = "0"
             app.query_one("#contexts").focus()
             await pilot.press("enter")
-            assert len(seen) == 3
+            assert len(seen) == 4
             assert app.focused is count
-            assert "1 to 4" in str(app.query_one("#status").render())
+            assert "positive integer" in str(app.query_one("#status").render())
             await pilot.press("enter")
-            assert len(seen) == 3
+            assert len(seen) == 4
             assert app.focused is count
             count.value = "3"
             await pilot.press("enter")

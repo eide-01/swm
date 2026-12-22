@@ -147,7 +147,7 @@ def test_cli_launches_each_discovered_level(monkeypatch, tmp_path: Path, identif
 
 
 @pytest.mark.parametrize("command", ["open", "opencode"])
-@pytest.mark.parametrize("count", [1, 2, 3, 4])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 9])
 def test_cli_multiple_terminals(monkeypatch, tmp_path, command, count):
     from swm.multiplexer import Layout
     item = Context.from_identifier("projects/demo", "/srv/d11", ("projects",))
@@ -162,7 +162,7 @@ def test_cli_multiple_terminals(monkeypatch, tmp_path, command, count):
 
 
 @pytest.mark.parametrize("command", ["open", "opencode"])
-@pytest.mark.parametrize("count", ["0", "5", "bad"])
+@pytest.mark.parametrize("count", ["0", "-1", "bad"])
 def test_cli_rejects_out_of_range_terminal_count(tmp_path, command, count):
     result = CliRunner().invoke(app, ["--config", str(write_config(tmp_path / "c.toml")), command, "projects/demo", "-n", count])
     assert result.exit_code == 2

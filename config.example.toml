@@ -11,4 +11,5 @@ exclude = []
 
 [workspace]
 default_panes = 2
+pane_rows = 2
 agent = "pi" # pi, opencode, codex, or claude

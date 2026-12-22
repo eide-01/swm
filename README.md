@@ -84,6 +84,7 @@ exclude = ["lab/scratch"]
 
 [workspace]
 default_panes = 2
+pane_rows = 2
 agent = "pi"
 ```
 
@@ -94,7 +95,8 @@ agent = "pi"
 | `server.root` | Absolute remote path containing the configured domains. |
 | `domains.allowed` | Non-empty list of allowed direct child directory names. |
 | `discovery.exclude` | Optional list of `domain/directory` identifiers to hide. Defaults to an empty list. |
-| `workspace.default_panes` | Default minimum number of terminals, from 1 to 4. Defaults to `2`. |
+| `workspace.default_panes` | Default minimum number of terminals; any positive integer. Defaults to `2`. |
+| `workspace.pane_rows` | Maximum number of panes per column in pane layout; any positive integer. Defaults to `2`. |
 | `workspace.agent` | Executable started by the TUI's Space action and `swm agent`. Defaults to `pi`. |
 
 An agent must be a **single executable name**, not a path or a command with arguments. Names may contain letters, digits, underscores, and hyphens; they must start with a letter or digit and be at most 32 characters long. `shell` is reserved. The executable must be installed on the remote host.
@@ -152,7 +154,7 @@ swm inspect projects/example           # show shallow directory information
 swm --help
 ```
 
-`-n` / `--terminals` accepts 1–4 and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
+`-n` / `--terminals` accepts any positive integer and overrides `workspace.default_panes`. The `--layout` option accepts `panes` or `windows`; the default is `panes`. Global options, including `--config` and `--debug`, precede the subcommand. `--debug` enables tracebacks for expected errors.
 
 Discovery scans the configured root to a maximum depth of two and does not use a persistent cache. Valid identifiers are `.`, an allowed `domain`, or `domain/directory`. Hidden entries, path traversal, extra separators, whitespace, and control characters in identifier components are not accepted. The remote root itself may contain spaces and other special characters.
 
@@ -162,7 +164,7 @@ Discovery scans the configured root to a maximum depth of two and does not use a
 
 SWM uses a dedicated remote tmux socket named `swm`. Shell sessions and agent sessions are distinct for each remote path, and different agent names have distinct sessions. Changing the configured agent therefore does not replace or attach to another agent's session. Existing OpenCode sessions on the `swm` socket remain accessible with `--mode opencode`.
 
-Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. When pane layout grows to two panes, they are side by side; four panes form a 2×2 grid. A workspace that already has enough panes keeps its existing layout. If a window is too small to create the requested layout, SWM reports an error.
+Launching an existing workspace reuses its session. The requested terminal count is a **minimum**: SWM adds missing panes to the current tmux window, or missing windows in `windows` layout, but never removes existing terminals. An agent occupies the first terminal; additional terminals start shells in the same directory. Pane layout fills columns from top to bottom, with at most `workspace.pane_rows` panes per column. For example, six panes with two rows form three equal-width columns, while five leave the last pane occupying its entire column. Widths differ by at most one terminal cell, excluding separators. A workspace that already has enough panes keeps its existing layout, even if `pane_rows` changes; growing it rearranges all panes. There is no SWM-imposed maximum, but tmux and the window dimensions impose practical limits. If the window is too small, SWM reports an error and attempts to restore the previous pane layout.
 
 `swm sessions` shows each managed session's identifier, shell or agent mode, and attached/detached state. It can show sessions whose directories are no longer in discovery. `swm attach IDENTIFIER --mode NAME` attaches to an existing session without creating or resizing it; the default mode is `shell`. Launching a workspace, unlike attaching, requires the directory to be present in current discovery results.
 

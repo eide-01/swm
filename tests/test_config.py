@@ -18,7 +18,7 @@ def test_loads_valid_configuration(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("agent", ["pi", "opencode", "codex", "claude", "aider"])
-@pytest.mark.parametrize("panes", [1, 2, 3, 4])
+@pytest.mark.parametrize("panes", [1, 2, 3, 4, 9])
 def test_workspace_settings(tmp_path: Path, agent: str, panes: int) -> None:
     file = tmp_path / "config.toml"
     file.write_text(f'[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[workspace]\ndefault_panes={panes}\nagent="{agent}"\n')
@@ -26,7 +26,7 @@ def test_workspace_settings(tmp_path: Path, agent: str, panes: int) -> None:
     assert (config.default_panes, config.agent) == (panes, agent)
 
 
-@pytest.mark.parametrize("settings", ['default_panes=0', 'default_panes=5', 'default_panes=true', 'default_panes="2"', 'agent="pi; touch /tmp/bad"', 'agent=""', 'agent=1'])
+@pytest.mark.parametrize("settings", ['default_panes=0', 'pane_rows=0', 'pane_rows=true', 'pane_rows="2"', 'default_panes=true', 'default_panes="2"', 'agent="pi; touch /tmp/bad"', 'agent=""', 'agent=1'])
 def test_invalid_workspace_settings(tmp_path: Path, settings: str) -> None:
     file = tmp_path / "config.toml"
     file.write_text('[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[workspace]\n' + settings)
@@ -88,3 +88,10 @@ def test_invalid_configuration_fails(tmp_path: Path, content: str) -> None:
     file.write_text(content)
     with pytest.raises(ConfigurationError):
         load_config(file)
+
+
+def test_pane_rows_configuration(tmp_path: Path) -> None:
+    file = tmp_path / "config.toml"
+    file.write_text('[server]\nhost="host"\nuser="user"\nroot="/srv"\n[domains]\nallowed=["lab"]\n[workspace]\npane_rows=3\ndefault_panes=12\n')
+    config = load_config(file)
+    assert (config.pane_rows, config.default_panes) == (3, 12)
