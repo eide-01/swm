@@ -91,7 +91,7 @@ def format_system_overview(source: str, status: SystemStatus, updated: str, chec
     line("Updates", status.updates)
     events = "Unavailable" if status.events is None else str(len(status.events)) + ("+" if len(status.events) >= 100 else "")
     events_style = "#a9bfce" if status.events is None else "bold #ffbd66" if status.events else "bold #e9eef5"
-    line("Errors", f"{events} / 24h  [e]", events_style)
+    line("Errors", f"{events} / 24h  [alt+e]", events_style)
     output.append(f"\nChecks  {checks_updated or 'Unavailable'}", style="#a9bfce")
     if checks_stale:
         output.append("  ·  stale", style="bold #ffbd66")
@@ -314,16 +314,17 @@ class KeysHelpPanel(HelpPanel):
         with VerticalScroll(id="keys-scroll"):
             yield Static(
                 "GLOBAL\n"
-                "n  Open path\n"
-                "r  Refresh\n"
-                "i  Info\n"
-                "e  Errors\n"
-                "s  Source\n"
+                "Alt+N  Open path\n"
+                "Alt+R  Refresh\n"
+                "Alt+I  Info\n"
+                "Alt+E  Errors\n"
+                "Alt+S  Source\n"
+                "Alt+M  System status\n"
                 "Ctrl+P  Commands\n"
-                "q  Quit\n\n"
+                "Alt+Q  Quit\n\n"
                 "DIRECTORIES\n"
                 f"Enter  Open shell\nCtrl+D  Open {self.app.config.agent}\n"
-                "←/→  Change domain\n\n"
+                "↑/↓  Select directory\n←/→  Change domain\n\n"
                 "SESSIONS\nEnter  Attach\n\n"
                 "TERMINALS\n+/−  Adjust count\nEnter  Open shell",
                 id="keys-list", markup=False,
@@ -376,9 +377,9 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     .box-input { border: tall #456174; }
     .box-input:focus, .box-input:focus-within { border: tall #70d6c4; }
     .box-selection, .box-info { border-top: none; }
-    .box-selection:focus-within { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
+    .box-selection:focus-within, #directory-box.directory-active { border-left: tall #70d6c4; border-right: tall #70d6c4; border-bottom: tall #70d6c4; }
     .box-title { height: 1; width: 1fr; padding: 0 1; color: #f4f8fc; background: #456174; text-style: bold; }
-    .box-selection:focus-within .box-title { color: #0c1219; background: #70d6c4; }
+    .box-selection:focus-within .box-title, #directory-box.directory-active .box-title { color: #0c1219; background: #70d6c4; }
     .box-modal { border: tall #70d6c4; }
     #pane-control { width: 26; height: 3; margin-left: 1; align: center middle; }
     #terminal-label { width: 10; height: 1; color: $text-disabled; }
@@ -423,7 +424,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     #keys-scroll { height: 1fr; overflow-y: auto; }
     #keys-list { height: auto; color: #d6dee8; }
     .box-shortcuts { display: none; height: 1; width: 100%; overflow: hidden hidden; }
-    .box-selection:focus-within .box-shortcuts { display: block; }
+    .box-selection:focus-within .box-shortcuts, #directory-box.directory-active .box-shortcuts { display: block; }
     #status { color: #d6dee8; height: 1; margin: 1 0 1 0; padding-left: 1; }
     #main.compact #status { margin-bottom: 0; }
     ServerScreen, PathScreen, EventsScreen, MessageScreen { align: center middle; background: #0c1219 80%; }
@@ -460,21 +461,32 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     .dialog Button.-primary { background: #168f82; color: #ffffff; }
     """
     BINDINGS = [
+        Binding("tab", "workspace_focus_next", "Next area", show=False, priority=True),
+        Binding("shift+tab", "workspace_focus_previous", "Previous area", show=False, priority=True),
+        Binding("up", "directory_up", "Previous directory", show=False, priority=True),
+        Binding("down", "directory_down", "Next directory", show=False, priority=True),
         Binding("left", "previous_domain", "Previous domain", show=False, priority=True),
         Binding("right", "next_domain", "Next domain", show=False, priority=True),
         Binding("plus", "increase_terminals", "Increase terminals", show=False, priority=True),
         Binding("minus", "decrease_terminals", "Decrease terminals", show=False, priority=True),
         Binding("enter", "open_shell", "Open shell", show=False, priority=True),
         Binding("ctrl+d", "launch_agent", "Open agent", show=False, priority=True),
-        Binding("n", "open_path", "Open path"),
-        Binding("r", "refresh", "Refresh"),
-        Binding("s", "select_server", "Server", show=False),
+        Binding("alt+n", "open_path", "Open path", priority=True),
+        Binding("alt+r", "refresh", "Refresh", priority=True),
+        Binding("alt+s", "select_server", "Source", show=False, priority=True),
         Binding("ctrl+p", "command_palette", "Commands", priority=True),
-        Binding("i", "inspect", "Info"),
-        Binding("e", "system_events", "Errors"),
-        Binding("m", "system_summary", "System status", show=False),
+        Binding("alt+i", "inspect", "Info", priority=True),
+        Binding("alt+e", "system_events", "Errors", priority=True),
+        Binding("alt+m", "system_summary", "System status", show=False, priority=True),
         Binding("escape", "hide_help_panel", "Close keys", show=False, priority=True),
-        Binding("q", "quit", "Quit"),
+        Binding("alt+q", "quit", "Quit", priority=True),
+        Binding("n", "open_path", "Open path", show=False),
+        Binding("r", "refresh", "Refresh", show=False),
+        Binding("s", "select_server", "Source", show=False),
+        Binding("i", "inspect", "Info", show=False),
+        Binding("e", "system_events", "Errors", show=False),
+        Binding("m", "system_summary", "System status", show=False),
+        Binding("q", "quit", "Quit", show=False),
     ]
 
     def __init__(self, config: Config, debug: bool = False, *, servers: Mapping[str, Config] | None = None, server_name: str | None = None, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
@@ -544,6 +556,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         self._render_domain_nav()
         self._ui_ready = True
         self.set_interval(1, self._schedule_system_refresh)
+        self.watch(self.screen, "focused", self._update_directory_focus)
         self.query_one("#contexts", OptionList).focus()
         self.action_refresh()
 
@@ -551,6 +564,14 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         """Let the command palette handle its own editing and submit keys."""
         if self._ui_ready and isinstance(self.screen, (CommandPalette, ServerScreen, PathScreen)) and action in {"open_shell", "launch_agent", "open_path", "previous_domain", "next_domain", "hide_help_panel"}:
             return False
+        if self._ui_ready and self.screen is not self.screen_stack[0] and action in {"open_path", "refresh", "select_server", "inspect", "system_events", "system_summary", "quit"}:
+            return False
+        if action in {"workspace_focus_next", "workspace_focus_previous", "directory_up", "directory_down"}:
+            if not self._ui_ready or self.screen is not self.screen_stack[0] or self.screen.query(HelpPanel):
+                return False
+            if action in {"directory_up", "directory_down"}:
+                return self.focused in (self.query_one("#filter"), self.query_one("#terminals"))
+            return True
         if action in {"increase_terminals", "decrease_terminals"}:
             return self._ui_ready and self.screen is self.screen_stack[0] and self.focused in (
                 self.query_one("#terminals", Input),
@@ -562,6 +583,34 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if action == "hide_help_panel" and (not self._ui_ready or not self.screen.query(HelpPanel)):
             return False
         return super().check_action(action, parameters)
+
+    def _update_directory_focus(self, focused) -> None:
+        self.query_one("#directory-box").set_class(
+            focused in (self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#contexts")),
+            "directory-active",
+        )
+
+    def _cycle_workspace_focus(self, delta: int) -> None:
+        targets = [self.query_one("#filter"), self.query_one("#terminals"), self.query_one("#session-options")]
+        if self.focused in targets:
+            index = targets.index(self.focused)
+        elif self.focused is self.query_one("#contexts"):
+            index = -1 if delta > 0 else 0
+        else:
+            index = -1 if delta > 0 else 0
+        targets[(index + delta) % len(targets)].focus()
+
+    def action_workspace_focus_next(self) -> None:
+        self._cycle_workspace_focus(1)
+
+    def action_workspace_focus_previous(self) -> None:
+        self._cycle_workspace_focus(-1)
+
+    def action_directory_up(self) -> None:
+        self.query_one("#contexts", OptionList).action_cursor_up()
+
+    def action_directory_down(self) -> None:
+        self.query_one("#contexts", OptionList).action_cursor_down()
 
     def get_system_commands(self, screen):
         yield from super().get_system_commands(screen)
@@ -779,7 +828,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def _render_system_status(self, source: str, stale: bool = False) -> None:
         status = self.system_status
         if status is None:
-            self.query_one("#system-overview-content", Static).update(f"{source}\nStatus unavailable\nPress r to retry")
+            self.query_one("#system-overview-content", Static).update(f"{source}\nStatus unavailable\nPress Alt+R to retry")
             return
         self.query_one("#system-overview-content", Static).update(
             format_system_overview(source, status, self._system_updated, self._system_slow_updated, stale=stale, checks_stale=self._system_slow_stale)
@@ -813,7 +862,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         key.refresh(layout=True)
 
     def _render_server_footer(self) -> None:
-        self.query_one(ServerFooter).update(f"[bold #70d6c4]s[/] Source: {escape(self.server_name)}")
+        self.query_one(ServerFooter).update(f"[bold #70d6c4]alt+s[/] Source: {escape(self.server_name)}")
 
     def action_select_server(self) -> None:
         self.push_screen(ServerScreen(self.servers, self.server_name), self._switch_server)
@@ -901,13 +950,19 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
         if self._ui_ready and self.focused is self.query_one("#session-options", OptionList):
             # Let the session widget process Enter and emit its Selected message.
             self.query_one("#session-options", OptionList).action_select()
-        elif self.selected is not None and (not self._ui_ready or self.focused in (self.query_one("#contexts", OptionList), self.query_one("#terminals", Input))):
+        else:
+            if self._ui_ready and self.focused is self.query_one("#filter", Input):
+                self._render_contexts()
+            if self.selected is None or (self._ui_ready and self.focused not in (self.query_one("#contexts", OptionList), self.query_one("#filter", Input), self.query_one("#terminals", Input))):
+                return
             count = self._terminal_count() if self._ui_ready else self.config.default_panes
             if count is not None:
                 self._handoff(self.selected, partial(open_shell, terminals=count))
 
     def action_launch_agent(self) -> None:
-        if self.selected is not None and (not self._ui_ready or self.focused is self.query_one("#contexts", OptionList)):
+        if self._ui_ready and self.focused is self.query_one("#filter", Input):
+            self._render_contexts()
+        if self.selected is not None and (not self._ui_ready or self.focused in (self.query_one("#contexts", OptionList), self.query_one("#filter", Input), self.query_one("#terminals", Input))):
             count = self._terminal_count() if self._ui_ready else self.config.default_panes
             if count is not None:
                 self._handoff(self.selected, partial(launch_agent, terminals=count))
@@ -928,6 +983,7 @@ class WorkspaceApp(App[LaunchRequest | AttachRequest | None]):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id in {"pane-decrease", "pane-increase"}:
             self._adjust_terminals(-1 if event.button.id == "pane-decrease" else 1)
+            self.query_one("#terminals", Input).focus()
 
     def _adjust_terminals(self, delta: int) -> None:
         field = self.query_one("#terminals", Input)

@@ -38,7 +38,8 @@ def test_box_roles_share_surface_and_keep_interaction_states(monkeypatch):
             assert active_title.styles.background != info_title.styles.background
             field.focus()
             await pilot.pause()
-            assert active_title.styles.background == info_title.styles.background
+            assert active_title.styles.background == directory.styles.border.left[1]
+            assert active_title.styles.background != info_title.styles.background
             assert field.styles.border.left != stepper.styles.border.left
             app.query_one('#session-options').focus()
             await pilot.pause()

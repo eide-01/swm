@@ -16,11 +16,11 @@ def test_dashboard_format_preserves_values_and_unavailable_states():
     status = SystemStatus(cpu='43%', load='0.62 0.65 0.56', memory='4 / 8 GiB', storage='45 / 75 GiB (60%)', uptime='10d', updates='26 (apt, cached)', events=('one', 'two'))
     display = format_system_overview('[source]', status, '09:12:41', '09:00:00', stale=True, checks_stale=True)
     assert '[source]' in display.plain
-    for expected in ('COMPUTE', 'CAPACITY', 'SYSTEM', '43%', '■■■', '0.62 0.65 0.56', '4 / 8 GiB', '45 / 75 GiB (60%)', '26 (apt, cached)', '2 / 24h  [e]', 'stale'):
+    for expected in ('COMPUTE', 'CAPACITY', 'SYSTEM', '43%', '■■■', '0.62 0.65 0.56', '4 / 8 GiB', '45 / 75 GiB (60%)', '26 (apt, cached)', '2 / 24h  [alt+e]', 'stale'):
         assert expected in display.plain
     assert display.plain.count('stale') == 2
     unavailable = format_system_overview('local', SystemStatus(), '', '')
-    assert 'Unavailable / 24h  [e]' in unavailable.plain
+    assert 'Unavailable / 24h  [alt+e]' in unavailable.plain
     assert '■' not in unavailable.plain
     assert '100+ / 24h' in format_system_overview('local', SystemStatus(events=('x',) * 100), '', '').plain
 

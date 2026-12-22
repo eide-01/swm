@@ -403,7 +403,7 @@ def test_global_and_contextual_shortcut_hints(monkeypatch) -> None:
             app.action_show_help_panel()
             await pilot.pause()
             keys = str(app.query_one("#keys-list").render())
-            assert "e  Errors" in keys and "Enter  Attach" in keys
+            assert "Alt+E  Errors" in keys and "Enter  Attach" in keys
             assert f"Ctrl+D  Open {config.agent}" in keys
 
     asyncio.run(scenario())
@@ -696,6 +696,93 @@ def test_tui_launch_actions_handoff_without_confirmation(monkeypatch) -> None:
     assert all(op.keywords == {"terminals": 2} for _, op in seen)
 
 
+def test_modified_global_shortcuts_work_in_inputs_without_changing_text(monkeypatch) -> None:
+    from swm.tui import EventsScreen, MessageScreen, PathScreen, ServerScreen
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    item = Context.from_identifier("projects/demo", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        seen = []
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([item])
+            monkeypatch.setattr(app, "action_refresh", lambda: seen.append("refresh"))
+            monkeypatch.setattr(app, "_inspect", lambda context: seen.append(context))
+            monkeypatch.setattr(app, "exit", lambda *args: seen.append("quit"))
+            for field_id in ("#filter", "#terminals"):
+                field = app.query_one(field_id)
+                field.focus()
+                before = field.value
+                await pilot.press("alt+r", "alt+i")
+                assert seen[-2:] == ["refresh", item]
+                assert field.value == before
+                for key, screen in (("alt+e", EventsScreen), ("alt+s", ServerScreen),
+                                    ("alt+n", PathScreen), ("alt+m", MessageScreen)):
+                    await pilot.press(key)
+                    assert isinstance(app.screen, screen)
+                    await pilot.press("alt+e")
+                    assert isinstance(app.screen, screen)
+                    await pilot.press("escape")
+                    assert app.focused is field
+                    assert field.value == before
+                await pilot.press("alt+q")
+                assert seen[-1] == "quit"
+            app.query_one("#filter").focus()
+            await pilot.press("i", "r")
+            assert app.query_one("#filter").value == "ir"
+
+    asyncio.run(scenario())
+
+
+def test_workspace_tab_cycle_and_directory_navigation(monkeypatch) -> None:
+    from swm.sessions import SessionInfo, SessionMode
+    from swm.tui_sessions import SessionList
+
+    config = Config("server", "user", "/srv", ("projects",), frozenset())
+    first = Context.from_identifier("projects/alpha", "/srv", config.allowed_domains)
+    second = Context.from_identifier("projects/beta", "/srv", config.allowed_domains)
+    monkeypatch.setattr(WorkspaceApp, "action_refresh", lambda _: None)
+
+    async def scenario() -> None:
+        app = WorkspaceApp(config)
+        async with app.run_test(size=(120, 35)) as pilot:
+            app._apply_refresh([first, second])
+            app.query_one(SessionList).set_sessions([SessionInfo(first.identifier, SessionMode.SHELL, False)])
+            await pilot.press("tab")
+            assert app.focused is app.query_one("#filter")
+            assert app.query_one("#directory-box").has_class("directory-active")
+            await pilot.press("down")
+            assert app.selected == second
+            assert app.focused is app.query_one("#filter")
+            await pilot.press("up")
+            assert app.selected == first
+            await pilot.press("tab")
+            assert app.focused is app.query_one("#terminals")
+            assert app.query_one("#directory-box").has_class("directory-active")
+            await pilot.press("down")
+            assert app.selected == second
+            assert app.focused is app.query_one("#terminals")
+            await pilot.press("tab")
+            assert app.focused is app.query_one("#session-options")
+            assert not app.query_one("#directory-box").has_class("directory-active")
+            await pilot.press("tab")
+            assert app.focused is app.query_one("#filter")
+            await pilot.press("shift+tab")
+            assert app.focused is app.query_one("#session-options")
+            await pilot.press("shift+tab")
+            assert app.focused is app.query_one("#terminals")
+            await pilot.press("shift+tab")
+            assert app.focused is app.query_one("#filter")
+            await pilot.press("ctrl+p")
+            assert app.screen.__class__.__name__ == "CommandsScreen"
+            await pilot.press("escape")
+            assert app.focused is app.query_one("#filter")
+
+    asyncio.run(scenario())
+
+
 def test_tui_search_cursor_and_launch_keys_respect_focus(monkeypatch) -> None:
     config = Config("d11", "remote-user", "/srv/d11", ("projects", "lab"), frozenset())
     demo = Context.from_identifier("projects/demo", "/srv/d11", config.allowed_domains)
@@ -709,12 +796,13 @@ def test_tui_search_cursor_and_launch_keys_respect_focus(monkeypatch) -> None:
         async with app.run_test() as pilot:
             app._apply_refresh([idea, demo])
             app.query_one("#filter").focus()
-            await pilot.press("d")
+            await pilot.press("d", "e", "m", "o")
             assert app.focused is app.query_one("#filter")
             await pilot.press("left", "right", "enter", "space")
             assert app._active_domain == "All"
-            assert app.query_one("#filter").value == "d "
-            assert seen == []
+            assert app.query_one("#filter").value == "demo "
+            assert len(seen) == 1 and seen[0][0] == demo
+            seen.clear()
             app.query_one("#contexts").focus()
             await pilot.press("right")
             assert app._active_domain == "projects"
